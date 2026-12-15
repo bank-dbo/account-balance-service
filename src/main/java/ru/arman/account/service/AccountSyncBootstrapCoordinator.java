@@ -1,5 +1,6 @@
 package ru.arman.account.service;
 
+import java.util.UUID;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.boot.ApplicationArguments;
@@ -37,27 +38,28 @@ public class AccountSyncBootstrapCoordinator implements ApplicationRunner {
 
     private void runBootstrapLifecycle() {
         AccountSyncStateEntity syncState = snapshotBootstrapService.beginOrResumeSnapshot();
+        UUID generationId = syncState.getGenerationId();
 
         if (SNAPSHOT_LOADING_STATUS.equals(syncState.getStatus())) {
-            snapshotPageService.loadAllPages();
-            syncState = latestSyncState();
+            snapshotPageService.loadAllPages(generationId);
+            syncState = syncState(generationId);
         }
 
         if (OFFSETS_INITIALIZING_STATUS.equals(syncState.getStatus())) {
-            offsetInitializationService.initializeOffsets();
-            syncState = latestSyncState();
+            offsetInitializationService.initializeOffsets(generationId);
+            syncState = syncState(generationId);
         }
 
         if ("SNAPSHOT_EXPIRED".equals(syncState.getStatus())) {
             log.error("Account snapshot '{}' for generation '{}' expired before bootstrap completed. "
                             + "Kafka listener remains stopped. A staged projection rebuild is required before retrying.",
-                    syncState.getSnapshotId(), syncState.getGenerationId());
+                    syncState.getSnapshotId(), generationId);
             return;
         }
 
         if (!COMPLETED_STATUS.equalsIgnoreCase(syncState.getStatus())) {
             log.warn("Account state bootstrap status is '{}' for generation '{}'. Kafka listener remains stopped.",
-                    syncState.getStatus(), syncState.getGenerationId());
+                    syncState.getStatus(), generationId);
             return;
         }
 
@@ -72,8 +74,9 @@ public class AccountSyncBootstrapCoordinator implements ApplicationRunner {
         }
     }
 
-    private AccountSyncStateEntity latestSyncState() {
-        return syncStateRepository.findTopBySyncNameOrderByStartedAtDesc(SYNC_NAME)
-                .orElseThrow(() -> new IllegalStateException("Account sync state was not found"));
+    private AccountSyncStateEntity syncState(UUID generationId) {
+        return syncStateRepository.findBySyncNameAndGenerationId(SYNC_NAME, generationId)
+                .orElseThrow(() -> new IllegalStateException(
+                        "Account sync state was not found for generation " + generationId));
     }
 }
