@@ -8,6 +8,8 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import ru.arman.account.entity.ProjectionControlEntity;
 import ru.arman.account.entity.ProjectionGenerationEntity;
+import ru.arman.account.entity.AccountSyncStateEntity;
+import ru.arman.account.repository.AccountSyncStateRepository;
 import ru.arman.account.repository.ProjectionControlRepository;
 import ru.arman.account.repository.ProjectionGenerationRepository;
 
@@ -16,6 +18,9 @@ import ru.arman.account.repository.ProjectionGenerationRepository;
 public class ProjectionGenerationService {
 
     private static final String CONTROL_KEY = "ACCOUNT_STATE";
+    private static final UUID INITIAL_GENERATION_ID = UUID.fromString("00000000-0000-0000-0000-000000000001");
+    private static final String SNAPSHOT_EXPIRED = "SNAPSHOT_EXPIRED";
+    private static final String ACTIVE = "ACTIVE";
 
     private static final String BUILDING = "BUILDING";
     private static final String SNAPSHOT_LOADING = "SNAPSHOT_LOADING";
@@ -34,6 +39,7 @@ public class ProjectionGenerationService {
     private final ProjectionControlRepository controlRepository;
     private final ProjectionGenerationRepository generationRepository;
     private final ProjectionReadinessService readinessService;
+    private final AccountSyncStateRepository syncStateRepository;
 
     @Transactional
     public UUID createGeneration() {
@@ -45,6 +51,18 @@ public class ProjectionGenerationService {
 
         if (control.getBuildingGenerationId() != null) {
             throw new IllegalStateException("A projection generation is already being built");
+        }
+
+        ProjectionGenerationEntity active = generationRepository.findById(control.getActiveGenerationId())
+                .orElseThrow(() -> new IllegalStateException("Active projection generation does not exist"));
+        if (!canReplaceIncompleteInitialGeneration(active)) {
+            AccountSyncStateEntity activeSync = syncStateRepository
+                    .findBySyncNameAndGenerationId(CONTROL_KEY, active.getGenerationId())
+                    .orElse(null);
+            if (activeSync == null || !"COMPLETED".equals(activeSync.getStatus())) {
+                throw new IllegalStateException("A new generation can be created only when the active projection "
+                        + "is synchronized, or when the initial snapshot has expired");
+            }
         }
 
         ProjectionGenerationEntity generation = new ProjectionGenerationEntity();
@@ -129,6 +147,16 @@ public class ProjectionGenerationService {
 
         generationRepository.save(generation);
         controlRepository.save(control);
+    }
+
+    private boolean canReplaceIncompleteInitialGeneration(ProjectionGenerationEntity active) {
+        if (!INITIAL_GENERATION_ID.equals(active.getGenerationId())
+                || !ACTIVE.equals(active.getStatus()) || active.getActivatedAt() != null) {
+            return false;
+        }
+        return syncStateRepository.findBySyncNameAndGenerationId(CONTROL_KEY, active.getGenerationId())
+                .map(state -> SNAPSHOT_EXPIRED.equals(state.getStatus()))
+                .orElse(false);
     }
 
     private ProjectionControlEntity lockControl() {
