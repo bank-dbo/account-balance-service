@@ -20,6 +20,8 @@ public class ProjectionGenerationService {
     private static final String BUILDING = "BUILDING";
     private static final String SNAPSHOT_LOADING = "SNAPSHOT_LOADING";
     private static final String FAILED = "FAILED";
+    private static final String CATCHING_UP = "CATCHING_UP";
+    private static final String READY_TO_ACTIVATE = "READY_TO_ACTIVATE";
 
     private static final Set<String> ABORTABLE_STATUSES = Set.of(
             BUILDING,
@@ -31,6 +33,7 @@ public class ProjectionGenerationService {
 
     private final ProjectionControlRepository controlRepository;
     private final ProjectionGenerationRepository generationRepository;
+    private final ProjectionReadinessService readinessService;
 
     @Transactional
     public UUID createGeneration() {
@@ -84,6 +87,18 @@ public class ProjectionGenerationService {
         }
 
         generation.setStatus("CATCHING_UP");
+        generationRepository.save(generation);
+    }
+
+    @Transactional
+    public void markReadyToActivate(UUID generationId) {
+        ProjectionControlEntity control = lockControl();
+        ProjectionGenerationEntity generation = requireBuildingGeneration(control, generationId);
+        if (!CATCHING_UP.equals(generation.getStatus())) {
+            throw new IllegalStateException("Cannot mark generation ready from status " + generation.getStatus());
+        }
+        readinessService.assertReady(generationId);
+        generation.setStatus(READY_TO_ACTIVATE);
         generationRepository.save(generation);
     }
 
