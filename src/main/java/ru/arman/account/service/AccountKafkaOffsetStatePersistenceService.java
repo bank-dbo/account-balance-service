@@ -49,7 +49,11 @@ public class AccountKafkaOffsetStatePersistenceService {
                         entity.setId(progressId);
                         return entity;
                     });
-            progress.setNextOffsetToProcess(partition.getNextOffsetExclusive());
+            long snapshotNextOffset = partition.getNextOffsetExclusive();
+            long currentNextOffset = progress.getNextOffsetToProcess() == null
+                    ? snapshotNextOffset
+                    : progress.getNextOffsetToProcess();
+            progress.setNextOffsetToProcess(Math.max(currentNextOffset, snapshotNextOffset));
             progressRepository.save(progress);
         });
         partitionStateRepository.saveAll(partitions);
