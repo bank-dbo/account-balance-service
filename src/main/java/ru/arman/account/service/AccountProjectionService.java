@@ -94,8 +94,9 @@ public class AccountProjectionService {
         if (event == null || !"ACCOUNT_SNAPSHOT".equals(event.eventType()) || event.eventId() == null
                 || event.accountId() == null || event.customerId() == null
                 || !SOURCE_SYSTEM.equals(event.sourceSystem()) || isBlank(event.accountNumberMasked())
-                || isBlank(event.accountType()) || isBlank(event.currency()) || event.currency().length() != 3
-                || isBlank(event.status()) || event.accountVersion() < 0 || event.occurredAt() == null) {
+                || event.accountNumberMasked().length() > 32 || isBlank(event.accountType())
+                || event.accountType().length() > 30 || isBlank(event.currency()) || event.currency().length() != 3
+                || isBlank(event.status()) || event.status().length() > 20 || event.accountVersion() < 0 || event.occurredAt() == null) {
             throw new IllegalArgumentException("Invalid ABS account snapshot event");
         }
     }
