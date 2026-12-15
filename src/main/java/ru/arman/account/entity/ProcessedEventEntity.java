@@ -8,7 +8,16 @@ import jakarta.persistence.Table;
 import java.io.Serializable;
 import java.time.Instant;
 import java.util.UUID;
+import lombok.AccessLevel;
+import lombok.AllArgsConstructor;
+import lombok.EqualsAndHashCode;
+import lombok.Getter;
+import lombok.NoArgsConstructor;
+import lombok.Setter;
 
+@Getter
+@Setter
+@NoArgsConstructor(access = AccessLevel.PROTECTED)
 @Entity
 @Table(name = "processed_events")
 @IdClass(ProcessedEventEntity.ProcessedEventId.class)
@@ -22,33 +31,13 @@ public class ProcessedEventEntity {
     @Column(name = "processed_at", nullable = false, insertable = false, updatable = false)
     private Instant processedAt;
 
-    protected ProcessedEventEntity() {}
-
+    @Getter
+    @Setter
+    @NoArgsConstructor
+    @AllArgsConstructor
+    @EqualsAndHashCode
     public static class ProcessedEventId implements Serializable {
         private UUID eventId;
         private String consumerName;
-
-        public ProcessedEventId() {}
-        public ProcessedEventId(UUID eventId, String consumerName) {
-            this.eventId = eventId;
-            this.consumerName = consumerName;
-        }
-        public UUID getEventId() { return eventId; }
-        public void setEventId(UUID eventId) { this.eventId = eventId; }
-        public String getConsumerName() { return consumerName; }
-        public void setConsumerName(String consumerName) { this.consumerName = consumerName; }
-
-        @Override
-        public boolean equals(Object other) {
-            if (this == other) return true;
-            if (!(other instanceof ProcessedEventId that)) return false;
-            return java.util.Objects.equals(eventId, that.eventId)
-                    && java.util.Objects.equals(consumerName, that.consumerName);
-        }
-
-        @Override
-        public int hashCode() {
-            return java.util.Objects.hash(eventId, consumerName);
-        }
     }
 }
