@@ -63,6 +63,9 @@ public class AccountSnapshotPageService {
         if (!syncState.getSnapshotId().equals(page.getSnapshotId())) {
             throw new IllegalStateException("ABS returned a page belonging to a different snapshot");
         }
+        if (!page.getNextPageToken().isBlank() && page.getNextPageToken().equals(syncState.getCursor())) {
+            throw new IllegalStateException("ABS returned a snapshot page cursor that does not advance");
+        }
 
         pagePersistenceService.applyPage(syncState.getSnapshotId(), page.getNextPageToken(), page.getItemsList());
         log.info("Applied {} account snapshot items for snapshot '{}'; more pages: {}",
