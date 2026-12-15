@@ -11,6 +11,7 @@ import ru.arman.account.entity.ProjectionGenerationPartitionBarrierEntity;
 import ru.arman.account.entity.ProjectionGenerationPartitionProgressEntity;
 import ru.arman.account.repository.AccountSyncPartitionStateRepository;
 import ru.arman.account.repository.ProjectionGenerationDltFailureRepository;
+import ru.arman.account.repository.ProjectionGenerationCutoverRequestRepository;
 import ru.arman.account.repository.ProjectionGenerationPartitionBarrierRepository;
 import ru.arman.account.repository.ProjectionGenerationPartitionProgressRepository;
 
@@ -24,6 +25,7 @@ public class ProjectionReadinessService {
     private final ProjectionGenerationPartitionBarrierRepository barrierRepository;
     private final ProjectionGenerationPartitionProgressRepository progressRepository;
     private final ProjectionGenerationDltFailureRepository dltFailureRepository;
+    private final ProjectionGenerationCutoverRequestRepository cutoverRequestRepository;
 
     public void assertReady(UUID generationId) {
         List<AccountSyncPartitionStateEntity> expectedPartitions = syncPartitionRepository.findAll().stream()
@@ -35,6 +37,12 @@ public class ProjectionReadinessService {
         }
         if (expectedPartitions.stream().anyMatch(row -> !row.isOffsetInitialized())) {
             throw new IllegalStateException("Not all snapshot Kafka offsets were initialized");
+        }
+
+        var cutoverRequest = cutoverRequestRepository.findById(generationId)
+                .orElseThrow(() -> new IllegalStateException("Cutover barrier request is missing"));
+        if (!"REGISTERED".equals(cutoverRequest.getStatus())) {
+            throw new IllegalStateException("ABS cutover barrier response has not been registered yet");
         }
 
         List<ProjectionGenerationPartitionBarrierEntity> barriers =
