@@ -34,7 +34,9 @@ public class AccountSyncStatePersistenceService {
         syncState.setSnapshotId(snapshot.getSnapshotId());
         syncState.setSnapshotToken(snapshot.getSnapshotToken());
         syncState.setKafkaTopic(snapshot.getKafkaTopic());
-        syncState.setStartedAt(Instant.now());
+        syncState.setStartedAt(toInstant(snapshot.getCreatedAt().getSeconds(), snapshot.getCreatedAt().getNanos()));
+        syncState.setSnapshotExpiresAt(
+                toInstant(snapshot.getExpiresAt().getSeconds(), snapshot.getExpiresAt().getNanos()));
         syncState.setCursor("");
         syncStateRepository.save(syncState);
 
@@ -43,6 +45,10 @@ public class AccountSyncStatePersistenceService {
                 .toList();
         partitionStateRepository.saveAll(partitions);
         return syncState;
+    }
+
+    private Instant toInstant(long seconds, int nanos) {
+        return Instant.ofEpochSecond(seconds, nanos);
     }
 
     private AccountSyncPartitionStateEntity toPartitionState(String topic, KafkaPartitionWatermark watermark) {
