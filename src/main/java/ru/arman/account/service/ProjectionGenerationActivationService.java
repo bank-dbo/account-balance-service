@@ -8,6 +8,7 @@ import ru.arman.account.entity.ProjectionControlEntity;
 import ru.arman.account.entity.ProjectionGenerationEntity;
 import ru.arman.account.messaging.consumer.ProjectionGenerationKafkaContainerManager;
 import ru.arman.account.repository.ProjectionControlRepository;
+import ru.arman.account.repository.AccountSyncStateRepository;
 import ru.arman.account.repository.ProjectionGenerationRepository;
 
 @Service
@@ -17,6 +18,7 @@ public class ProjectionGenerationActivationService {
     private static final String CONTROL_KEY = "ACCOUNT_STATE";
 
     private final ProjectionControlRepository controlRepository;
+    private final AccountSyncStateRepository syncStateRepository;
     private final ProjectionGenerationRepository generationRepository;
     private final ProjectionGenerationKafkaContainerManager containerManager;
     private final ProjectionGenerationActivationPersistenceService persistenceService;
@@ -49,7 +51,7 @@ public class ProjectionGenerationActivationService {
             throw new IllegalStateException("Requested generation is not the current building generation");
         }
 
-        boolean previousActiveWasRunning = containerManager.isRunning(activeGenerationId);
+        boolean previousActiveWasCompleted = containerManager.isRunning(activeGenerationId);
         try {
             // stop() waits for listener shutdown; in-flight records finish before the database comparison.
             // Kafka retains newly published records while both consumer groups are stopped.
@@ -65,7 +67,7 @@ public class ProjectionGenerationActivationService {
                     result.activeGenerationId(), result.previousGenerationId());
             return result;
         } catch (RuntimeException exception) {
-            restoreContainersAfterFailure(activeGenerationId, buildingGenerationId, previousActiveWasRunning);
+            restoreContainersAfterFailure(activeGenerationId, buildingGenerationId, previousActiveWasCompleted);
             throw exception;
         }
     }
@@ -86,7 +88,7 @@ public class ProjectionGenerationActivationService {
             return;
         }
 
-        if (previousActiveWasRunning) {
+        if (previousActiveWasCompleted) {
             containerManager.start(previousActiveId, false);
         }
         if (attemptedBuildingId.equals(committedBuildingId)) {
