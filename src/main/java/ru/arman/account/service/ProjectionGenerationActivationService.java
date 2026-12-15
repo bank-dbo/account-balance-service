@@ -21,7 +21,13 @@ public class ProjectionGenerationActivationService {
     private final ProjectionGenerationKafkaContainerManager containerManager;
     private final ProjectionGenerationActivationPersistenceService persistenceService;
 
-    public synchronized ProjectionGenerationActivationPersistenceService.ActivationResult activate(UUID buildingGenerationId) {
+    public ProjectionGenerationActivationPersistenceService.ActivationResult activate(UUID buildingGenerationId) {
+        synchronized (containerManager) {
+            return activateLocked(buildingGenerationId);
+        }
+    }
+
+    private ProjectionGenerationActivationPersistenceService.ActivationResult activateLocked(UUID buildingGenerationId) {
         ProjectionControlEntity control = controlRepository.findById(CONTROL_KEY)
                 .orElseThrow(() -> new IllegalStateException("Projection control row is not initialized"));
         UUID activeGenerationId = control.getActiveGenerationId();
