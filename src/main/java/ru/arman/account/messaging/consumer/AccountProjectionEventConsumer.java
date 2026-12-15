@@ -35,6 +35,15 @@ public class AccountProjectionEventConsumer {
             if (building) {
                 cutoverBarrierService.processBarrier(generationId, record);
             } else {
+                JsonNode barrier = record.value();
+                if (!"ABS".equals(barrier.path("sourceSystem").asText())
+                        || barrier.path("partition").asInt(-1) != record.partition()) {
+                    throw new IllegalArgumentException("Invalid cutover barrier observed by active generation");
+                }
+                // The active generation does not register B's barrier, but it must advance its
+                // stream position so the final A/B progress comparison uses the same Kafka records.
+                projectionService.advanceControlEventProgress(
+                        generationId, record.topic(), record.partition(), record.offset());
                 log.debug("Cutover barrier observed by active generation {} and ignored: partition={}, offset={}",
                         generationId, record.partition(), record.offset());
             }
