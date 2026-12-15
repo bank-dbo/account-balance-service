@@ -92,7 +92,8 @@ public class AccountProjectionService {
     }
 
     private void validateAccountEvent(AccountSnapshotEvent event) {
-        if (event == null || event.eventId() == null || event.accountId() == null || event.customerId() == null
+        if (event == null || !"ACCOUNT_SNAPSHOT".equals(event.eventType()) || event.eventId() == null
+                || event.accountId() == null || event.customerId() == null
                 || !SOURCE_SYSTEM.equals(event.sourceSystem()) || isBlank(event.accountNumberMasked())
                 || isBlank(event.accountType()) || isBlank(event.currency()) || event.currency().length() != 3
                 || isBlank(event.status()) || event.accountVersion() < 0 || event.occurredAt() == null) {
@@ -101,8 +102,8 @@ public class AccountProjectionService {
     }
 
     private void validateBalanceEvent(AccountBalanceSnapshotEvent event) {
-        if (event == null || event.eventId() == null || event.accountId() == null
-                || !SOURCE_SYSTEM.equals(event.sourceSystem()) || event.balanceVersion() < 0
+        if (event == null || !"BALANCE_SNAPSHOT".equals(event.eventType()) || event.eventId() == null
+                || event.accountId() == null || !SOURCE_SYSTEM.equals(event.sourceSystem()) || event.balanceVersion() < 0
                 || event.occurredAt() == null || !isValidAmount(event.currentBalance())
                 || !isValidAmount(event.availableBalance()) || !isValidAmount(event.blockedAmount())
                 || event.blockedAmount().signum() < 0) {
