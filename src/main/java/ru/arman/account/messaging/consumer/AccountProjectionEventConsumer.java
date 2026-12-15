@@ -14,22 +14,30 @@ import ru.arman.account.service.AccountProjectionService;
 @Component
 @RequiredArgsConstructor
 public class AccountProjectionEventConsumer {
+    private static final String ACCOUNT_SNAPSHOT = "ACCOUNT_SNAPSHOT";
+    private static final String BALANCE_SNAPSHOT = "BALANCE_SNAPSHOT";
+
     private final ObjectMapper objectMapper;
     private final AccountProjectionService projectionService;
 
-    @KafkaListener(topics = "${app.kafka.topics.account-updates:account-updates}")
-    public void consumeAccountSnapshot(JsonNode payload) {
-        AccountSnapshotEvent event = objectMapper.convertValue(payload, AccountSnapshotEvent.class);
-        projectionService.applyAccountSnapshot(event);
-        log.debug("Account snapshot processed: eventId={}, accountId={}, version={}",
-                event.eventId(), event.accountId(), event.accountVersion());
-    }
+    @KafkaListener(topics = "${app.kafka.topics.account-state-updates:account-state-updates}")
+    public void consume(JsonNode payload) {
+        String eventType = payload.path("eventType").asText();
 
-    @KafkaListener(topics = "${app.kafka.topics.account-balance-updates:account-balance-updates}")
-    public void consumeBalanceSnapshot(JsonNode payload) {
-        AccountBalanceSnapshotEvent event = objectMapper.convertValue(payload, AccountBalanceSnapshotEvent.class);
-        projectionService.applyBalanceSnapshot(event);
-        log.debug("Account balance snapshot processed: eventId={}, accountId={}, version={}",
-                event.eventId(), event.accountId(), event.balanceVersion());
+        switch (eventType) {
+            case ACCOUNT_SNAPSHOT -> {
+                AccountSnapshotEvent event = objectMapper.convertValue(payload, AccountSnapshotEvent.class);
+                projectionService.applyAccountSnapshot(event);
+                log.debug("Account snapshot processed: eventId={}, accountId={}, version={}",
+                        event.eventId(), event.accountId(), event.accountVersion());
+            }
+            case BALANCE_SNAPSHOT -> {
+                AccountBalanceSnapshotEvent event = objectMapper.convertValue(payload, AccountBalanceSnapshotEvent.class);
+                projectionService.applyBalanceSnapshot(event);
+                log.debug("Account balance snapshot processed: eventId={}, accountId={}, version={}",
+                        event.eventId(), event.accountId(), event.balanceVersion());
+            }
+            default -> throw new IllegalArgumentException("Unsupported account state event type: " + eventType);
+        }
     }
 }
