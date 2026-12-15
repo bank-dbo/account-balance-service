@@ -5,6 +5,6 @@ import java.util.UUID;
 import org.springframework.data.jpa.repository.JpaRepository;
 import ru.arman.account.entity.AccountBalanceEntity;
 
-public interface AccountBalanceRepository extends JpaRepository<AccountBalanceEntity, UUID> {
-    Optional<AccountBalanceEntity> findByAccountId(UUID accountId);
+public interface AccountBalanceRepository extends JpaRepository<AccountBalanceEntity, AccountBalanceEntity.AccountBalanceId> {
+    Optional<AccountBalanceEntity> findByGenerationIdAndAccountId(UUID generationId, UUID accountId);
 }
