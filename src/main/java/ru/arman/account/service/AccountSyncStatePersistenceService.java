@@ -9,10 +9,12 @@ import org.springframework.transaction.annotation.Transactional;
 import ru.arman.account.entity.AccountSyncPartitionId;
 import ru.arman.account.entity.AccountSyncPartitionStateEntity;
 import ru.arman.account.entity.AccountSyncStateEntity;
+import ru.arman.account.entity.ProjectionGenerationEntity;
 import ru.arman.account.grpc.v1.BeginAccountSnapshotResponse;
 import ru.arman.account.grpc.v1.KafkaPartitionWatermark;
 import ru.arman.account.repository.AccountSyncPartitionStateRepository;
 import ru.arman.account.repository.AccountSyncStateRepository;
+import ru.arman.account.repository.ProjectionGenerationRepository;
 
 @Service
 @RequiredArgsConstructor
@@ -22,6 +24,7 @@ public class AccountSyncStatePersistenceService {
 
     private final AccountSyncStateRepository syncStateRepository;
     private final AccountSyncPartitionStateRepository partitionStateRepository;
+    private final ProjectionGenerationRepository generationRepository;
 
     @Transactional
     public AccountSyncStateEntity saveNewSnapshot(BeginAccountSnapshotResponse snapshot, UUID generationId) {
@@ -43,6 +46,16 @@ public class AccountSyncStatePersistenceService {
                 toInstant(snapshot.getExpiresAt().getSeconds(), snapshot.getExpiresAt().getNanos()));
         syncState.setCursor("");
         syncStateRepository.saveAndFlush(syncState);
+
+        ProjectionGenerationEntity generation = generationRepository.findById(generationId)
+                .orElseThrow(() -> new IllegalStateException("Projection generation was not found: " + generationId));
+        generation.setSnapshotId(snapshot.getSnapshotId());
+        generation.setSnapshotToken(snapshot.getSnapshotToken());
+        generation.setSnapshotExpiresAt(toInstant(
+                snapshot.getExpiresAt().getSeconds(), snapshot.getExpiresAt().getNanos()));
+        generation.setKafkaTopic(snapshot.getKafkaTopic());
+        generation.setSnapshotCursor("");
+        generationRepository.save(generation);
 
         List<AccountSyncPartitionStateEntity> partitions = snapshot.getPartitionWatermarksList().stream()
                 .map(watermark -> toPartitionState(snapshot.getKafkaTopic(), generationId, watermark))
