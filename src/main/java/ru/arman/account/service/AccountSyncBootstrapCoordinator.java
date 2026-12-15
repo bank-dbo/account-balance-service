@@ -76,7 +76,13 @@ public class AccountSyncBootstrapCoordinator implements ApplicationRunner {
         startBuildingGeneration(buildingGenerationId);
     }
 
-    public synchronized String startBuildingGeneration(UUID buildingGenerationId) {
+    public String startBuildingGeneration(UUID buildingGenerationId) {
+        synchronized (containerManager) {
+            return startBuildingGenerationLocked(buildingGenerationId);
+        }
+    }
+
+    private String startBuildingGenerationLocked(UUID buildingGenerationId) {
         ProjectionControlEntity control = projectionControlRepository.findById(CONTROL_KEY)
                 .orElseThrow(() -> new IllegalStateException("Projection control record was not initialized"));
         UUID activeGenerationId = control.getActiveGenerationId();
