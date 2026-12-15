@@ -123,4 +123,4 @@ databaseChangeLog:
         - sql:
             sql: ALTER TABLE account_balances ADD CONSTRAINT chk_balance_version_nonnegative CHECK (balance_version >= 0)
         - sql:
-            sql: ALTER TABLE account_balances ADD CONSTRAINT chk_balance_amounts_nonnegative CHECK (current_balance >= 0 AND available_balance >= 0 AND blocked_amount >= 0)
+            sql: ALTER TABLE account_balances ADD CONSTRAINT chk_blocked_amount_nonnegative CHECK (blocked_amount >= 0)
