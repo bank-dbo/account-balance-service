@@ -202,6 +202,22 @@ The password value is not committed to this repository. It must be supplied thro
 
 `AccountSnapshotPageService.loadAllPages()` resumes from the persisted cursor and applies each page atomically. The complete initial bootstrap is invoked automatically during startup. If ABS/Kafka is unavailable, the bootstrap logs the failure and leaves the listener stopped. If ABS reports an expired/invalid snapshot token (gRPC `FAILED_PRECONDITION`) or the locally stored expiry has passed, the sync state is marked `SNAPSHOT_EXPIRED`; the partial projection and snapshot metadata are preserved, and a replacement snapshot is not started until a staging projection rebuild exists. gRPC fallback for missing accounts and reconciliation remain future work.
 
+### Projection generation lifecycle
+
+The rebuild lifecycle is controlled through the internal API (scope `projection.admin`):
+
+1. `POST /internal/api/v1/projection-generations` creates one new generation in `BUILDING` and stores its ID in `projection_control.building_generation_id`.
+2. `POST /internal/api/v1/projection-generations/{generationId}/start` begins or resumes the ABS snapshot bootstrap. It is safe to retry. Once snapshot pages and initial Kafka offsets are complete, the generation enters `CATCHING_UP` and its generation-bound Kafka consumer starts.
+3. `GET /internal/api/v1/projection-generations/{generationId}` returns the persisted generation status and snapshot metadata.
+4. Continue with the cutover barrier, readiness and activation steps described below.
+5. `POST /internal/api/v1/projection-generations/{generationId}/fail` safely aborts the current building generation. The building consumer is stopped before the database pointer is cleared. An optional body can supply a reason: `{"reason":"snapshot expired; restarting rebuild"}`.
+
+Only one building generation is allowed. A failed generation remains isolated and its projection rows are not used by the active API. A replacement rebuild always receives a new generation ID and a new consumer group, so partially loaded rows and old Kafka offsets are not reused.
+
+If the snapshot token expires, both `account_sync_state` and `projection_generation` are atomically marked `SNAPSHOT_EXPIRED`. The operator must fail that generation and create a new one; the active generation continues serving requests throughout this process. A retry of `/start` for the expired generation reports `SNAPSHOT_EXPIRED` and does not request another snapshot under the same generation ID.
+
+Snapshot descriptor and page cursor are mirrored on `projection_generation`; the cursor and applied page contents are committed in the same transaction. The generation's `completed_at` is set only after the snapshot pages are applied and the initial Kafka consumer offsets are initialized.
+
 ### Projection generation activation
 
 The controlled activation sequence is:
