@@ -38,7 +38,7 @@ public class AccountSyncStatePersistenceService {
         syncState.setSnapshotExpiresAt(
                 toInstant(snapshot.getExpiresAt().getSeconds(), snapshot.getExpiresAt().getNanos()));
         syncState.setCursor("");
-        syncStateRepository.save(syncState);
+        syncStateRepository.saveAndFlush(syncState);
 
         List<AccountSyncPartitionStateEntity> partitions = snapshot.getPartitionWatermarksList().stream()
                 .map(watermark -> toPartitionState(snapshot.getKafkaTopic(), watermark))
