@@ -1,6 +1,5 @@
 package ru.arman.account.service;
 
-import java.time.Instant;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -29,8 +28,6 @@ public class AccountSnapshotExpirationService {
 
         syncState.setStatus(SNAPSHOT_EXPIRED);
         syncState.setLastError(truncate(reason));
-        syncState.setSnapshotExpiresAt(syncState.getSnapshotExpiresAt() == null
-                ? Instant.now() : syncState.getSnapshotExpiresAt());
         syncStateRepository.save(syncState);
     }
 
