@@ -17,4 +17,9 @@ public record AccountSnapshotEvent(
         Instant closedAt,
         long accountVersion,
         Instant occurredAt
-) {}
+) implements AccountStateEvent {
+    @Override
+    public long version() {
+        return accountVersion;
+    }
+}
