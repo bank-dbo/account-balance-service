@@ -22,11 +22,17 @@ import lombok.Setter;
 @IdClass(ProcessedEventEntity.ProcessedEventId.class)
 public class ProcessedEventEntity {
     @Id
+    @Column(name = "generation_id", nullable = false)
+    private UUID generationId;
+
+    @Id
     @Column(name = "event_id", nullable = false)
     private UUID eventId;
+
     @Id
     @Column(name = "consumer_name", nullable = false, length = 100)
     private String consumerName;
+
     @Column(name = "processed_at", nullable = false, insertable = false, updatable = false)
     private Instant processedAt;
 
@@ -36,6 +42,7 @@ public class ProcessedEventEntity {
     @AllArgsConstructor
     @EqualsAndHashCode
     public static class ProcessedEventId implements Serializable {
+        private UUID generationId;
         private UUID eventId;
         private String consumerName;
     }
