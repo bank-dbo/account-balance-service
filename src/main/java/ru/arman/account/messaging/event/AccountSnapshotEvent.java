@@ -4,6 +4,7 @@ import java.time.Instant;
 import java.util.UUID;
 
 public record AccountSnapshotEvent(
+        String eventType,
         UUID eventId,
         String sourceSystem,
         UUID accountId,
