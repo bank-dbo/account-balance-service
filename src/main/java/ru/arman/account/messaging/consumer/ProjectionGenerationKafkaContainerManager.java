@@ -1,6 +1,7 @@
 package ru.arman.account.messaging.consumer;
 
 import com.fasterxml.jackson.databind.JsonNode;
+import jakarta.annotation.PreDestroy;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ConcurrentMap;
@@ -94,6 +95,11 @@ public class ProjectionGenerationKafkaContainerManager {
             container.stop();
             log.info("Stopped projection Kafka container: generation={}", generationId);
         }
+    }
+
+    @PreDestroy
+    public void stopAll() {
+        containers.keySet().forEach(this::stop);
     }
 
     public boolean isRunning(UUID generationId) {
