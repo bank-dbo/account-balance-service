@@ -4,6 +4,7 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.UUID;
 import java.util.concurrent.TimeUnit;
 import java.util.stream.Collectors;
 import lombok.RequiredArgsConstructor;
@@ -36,9 +37,10 @@ public class AccountKafkaOffsetInitializationService {
     @Value("${spring.kafka.consumer.group-id}")
     private String consumerGroupId;
 
-    public void initializeOffsets() {
-        AccountSyncStateEntity syncState = syncStateRepository.findTopBySyncNameOrderByStartedAtDesc(SYNC_NAME)
-                .orElseThrow(() -> new IllegalStateException("Account sync state was not found"));
+    public void initializeOffsets(UUID generationId) {
+        AccountSyncStateEntity syncState = syncStateRepository.findBySyncNameAndGenerationId(SYNC_NAME, generationId)
+                .orElseThrow(() -> new IllegalStateException("Account sync state was not found for generation "
+                        + generationId));
 
         if (COMPLETED.equals(syncState.getStatus())) {
             return;
@@ -49,7 +51,7 @@ public class AccountKafkaOffsetInitializationService {
 
         List<AccountSyncPartitionStateEntity> partitions = partitionStateRepository.findAll().stream()
                 .filter(state -> SYNC_NAME.equals(state.getId().getSyncName())
-                        && syncState.getGenerationId().equals(state.getId().getGenerationId()))
+                        && generationId.equals(state.getId().getGenerationId()))
                 .toList();
         if (partitions.isEmpty()) {
             throw new IllegalStateException("No Kafka partition watermarks were persisted for the snapshot");
@@ -75,9 +77,9 @@ public class AccountKafkaOffsetInitializationService {
                     + consumerGroupId + "'", exception);
         }
 
-        offsetStatePersistenceService.markOffsetsInitialized(syncState.getGenerationId());
+        offsetStatePersistenceService.markOffsetsInitialized(generationId);
         log.info("Initialized {} Kafka partition offsets for consumer group '{}' and generation '{}'",
-                offsets.size(), consumerGroupId, syncState.getGenerationId());
+                offsets.size(), consumerGroupId, generationId);
     }
 
     private void verifyConsumerGroupIsInactive() {
