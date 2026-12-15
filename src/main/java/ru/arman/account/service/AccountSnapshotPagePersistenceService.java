@@ -10,12 +10,14 @@ import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import ru.arman.account.entity.AccountSyncStateEntity;
+import ru.arman.account.entity.ProjectionGenerationEntity;
 import ru.arman.account.grpc.v1.AccountSnapshot;
 import ru.arman.account.grpc.v1.AccountSnapshotItem;
 import ru.arman.account.grpc.v1.BalanceSnapshot;
 import ru.arman.account.messaging.event.AccountBalanceSnapshotEvent;
 import ru.arman.account.messaging.event.AccountSnapshotEvent;
 import ru.arman.account.repository.AccountSyncStateRepository;
+import ru.arman.account.repository.ProjectionGenerationRepository;
 
 @Service
 @RequiredArgsConstructor
@@ -27,6 +29,7 @@ public class AccountSnapshotPagePersistenceService {
 
     private final AccountSyncStateRepository syncStateRepository;
     private final AccountProjectionService projectionService;
+    private final ProjectionGenerationRepository generationRepository;
 
     @Transactional
     public void applyPage(
@@ -50,6 +53,11 @@ public class AccountSnapshotPagePersistenceService {
             syncState.setCursor(nextPageToken);
         }
         syncStateRepository.save(syncState);
+
+        ProjectionGenerationEntity generation = generationRepository.findById(generationId)
+                .orElseThrow(() -> new IllegalStateException("Projection generation was not found: " + generationId));
+        generation.setSnapshotCursor(nextPageToken);
+        generationRepository.save(generation);
     }
 
     private void applyItem(String snapshotId, UUID generationId, AccountSnapshotItem item) {
