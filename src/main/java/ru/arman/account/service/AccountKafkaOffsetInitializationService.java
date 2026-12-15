@@ -37,7 +37,7 @@ public class AccountKafkaOffsetInitializationService {
     private String consumerGroupId;
 
     public void initializeOffsets() {
-        AccountSyncStateEntity syncState = syncStateRepository.findById(SYNC_NAME)
+        AccountSyncStateEntity syncState = syncStateRepository.findTopBySyncNameOrderByStartedAtDesc(SYNC_NAME)
                 .orElseThrow(() -> new IllegalStateException("Account sync state was not found"));
 
         if (COMPLETED.equals(syncState.getStatus())) {
@@ -48,7 +48,8 @@ public class AccountKafkaOffsetInitializationService {
         }
 
         List<AccountSyncPartitionStateEntity> partitions = partitionStateRepository.findAll().stream()
-                .filter(state -> SYNC_NAME.equals(state.getId().getSyncName()))
+                .filter(state -> SYNC_NAME.equals(state.getId().getSyncName())
+                        && syncState.getGenerationId().equals(state.getId().getGenerationId()))
                 .toList();
         if (partitions.isEmpty()) {
             throw new IllegalStateException("No Kafka partition watermarks were persisted for the snapshot");
@@ -74,9 +75,9 @@ public class AccountKafkaOffsetInitializationService {
                     + consumerGroupId + "'", exception);
         }
 
-        offsetStatePersistenceService.markOffsetsInitialized();
-        log.info("Initialized {} Kafka partition offsets for consumer group '{}'",
-                offsets.size(), consumerGroupId);
+        offsetStatePersistenceService.markOffsetsInitialized(syncState.getGenerationId());
+        log.info("Initialized {} Kafka partition offsets for consumer group '{}' and generation '{}'",
+                offsets.size(), consumerGroupId, syncState.getGenerationId());
     }
 
     private void verifyConsumerGroupIsInactive() {
@@ -101,8 +102,8 @@ public class AccountKafkaOffsetInitializationService {
         } catch (IllegalStateException exception) {
             throw exception;
         } catch (Exception exception) {
-            throw new IllegalStateException("Unable to verify that Kafka consumer group '"
-                    + consumerGroupId + "' is inactive", exception);
+            throw new IllegalStateException("Unable to verify that Kafka consumer group '" + consumerGroupId
+                    + "' is inactive", exception);
         }
     }
 
@@ -127,5 +128,4 @@ public class AccountKafkaOffsetInitializationService {
             throw new IllegalStateException("Unable to verify Kafka partitions for topic '" + topic + "'", exception);
         }
     }
-
 }
