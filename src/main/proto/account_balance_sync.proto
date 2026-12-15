@@ -47,6 +47,9 @@ message BeginAccountSnapshotRequest {
   // Optional opaque filter/cursor for future scoped snapshots.
   // Empty means all accounts visible to the integration client.
   string scope = 1;
+  // DBO-generated idempotency key. ABS must return the same snapshot descriptor
+  // for repeated requests with the same request_id, including after RPC timeouts.
+  string request_id = 2;
 }
 
 message BeginAccountSnapshotResponse {
