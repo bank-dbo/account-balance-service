@@ -45,7 +45,6 @@ databaseChangeLog:
                   name: sync_name
                   type: VARCHAR(100)
                   constraints:
-                    primaryKey: true
                     nullable: false
               - column:
                   name: status
@@ -85,6 +84,10 @@ databaseChangeLog:
                   defaultValueComputed: CURRENT_TIMESTAMP
                   constraints:
                     nullable: false
+        - addPrimaryKey:
+            tableName: account_sync_state
+            columnNames: sync_name, generation_id
+            constraintName: pk_account_sync_state
         - addForeignKeyConstraint:
             baseTableName: account_sync_state
             baseColumnNames: generation_id
