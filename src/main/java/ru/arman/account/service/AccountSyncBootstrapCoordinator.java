@@ -3,14 +3,12 @@ package ru.arman.account.service;
 import java.util.UUID;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
-import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.ApplicationArguments;
 import org.springframework.boot.ApplicationRunner;
-import org.springframework.kafka.config.KafkaListenerEndpointRegistry;
-import org.springframework.kafka.listener.MessageListenerContainer;
 import org.springframework.stereotype.Component;
 import ru.arman.account.entity.AccountSyncStateEntity;
 import ru.arman.account.entity.ProjectionControlEntity;
+import ru.arman.account.messaging.consumer.ProjectionGenerationKafkaContainerManager;
 import ru.arman.account.repository.AccountSyncStateRepository;
 import ru.arman.account.repository.ProjectionControlRepository;
 
@@ -23,8 +21,6 @@ public class AccountSyncBootstrapCoordinator implements ApplicationRunner {
     private static final String SNAPSHOT_LOADING_STATUS = "SNAPSHOT_LOADING";
     private static final String OFFSETS_INITIALIZING_STATUS = "OFFSETS_INITIALIZING";
     private static final String CONTROL_KEY = "ACCOUNT_STATE";
-    private static final String ACTIVE_LISTENER_ID = "account-state-updates-listener";
-    private static final String BUILDING_LISTENER_ID = "account-state-building-listener";
 
     private final AccountSyncStateRepository syncStateRepository;
     private final ProjectionControlRepository projectionControlRepository;
@@ -32,18 +28,15 @@ public class AccountSyncBootstrapCoordinator implements ApplicationRunner {
     private final AccountSnapshotPageService snapshotPageService;
     private final AccountKafkaOffsetInitializationService offsetInitializationService;
     private final ProjectionGenerationService generationService;
-    private final KafkaListenerEndpointRegistry listenerRegistry;
-
-    @Value("${app.kafka.consumer.building-group-id:account-balance-service-building}")
-    private String buildingConsumerGroupId;
+    private final ProjectionGenerationKafkaContainerManager containerManager;
 
     @Override
     public void run(ApplicationArguments args) {
         try {
             runBootstrapLifecycle();
         } catch (RuntimeException exception) {
-            log.error("Account state bootstrap did not complete. Kafka listeners remain stopped where required.",
-                    exception);
+            log.error("Account state bootstrap did not complete. Generation-bound Kafka containers remain stopped "
+                    + "where required.", exception);
         }
     }
 
@@ -57,15 +50,16 @@ public class AccountSyncBootstrapCoordinator implements ApplicationRunner {
             throw new IllegalStateException("Active projection generation is not configured");
         }
 
+        String activeGroupId = containerManager.consumerGroupId(activeGenerationId);
         if (buildingGenerationId == null) {
-            bootstrapGeneration(activeGenerationId, null);
+            bootstrapGeneration(activeGenerationId, activeGroupId);
             AccountSyncStateEntity activeState = syncState(activeGenerationId);
             if (!COMPLETED_STATUS.equals(activeState.getStatus())) {
-                log.warn("Active generation '{}' has sync status '{}'; Kafka listener remains stopped",
+                log.warn("Active generation '{}' has sync status '{}'; Kafka container remains stopped",
                         activeGenerationId, activeState.getStatus());
                 return;
             }
-            startListener(ACTIVE_LISTENER_ID);
+            containerManager.start(activeGenerationId, false);
             return;
         }
 
@@ -75,20 +69,22 @@ public class AccountSyncBootstrapCoordinator implements ApplicationRunner {
                     + "cannot build another generation safely");
         }
 
-        startListener(ACTIVE_LISTENER_ID);
-        bootstrapGeneration(buildingGenerationId, buildingConsumerGroupId);
+        containerManager.start(activeGenerationId, false);
+
+        String buildingGroupId = containerManager.consumerGroupId(buildingGenerationId);
+        bootstrapGeneration(buildingGenerationId, buildingGroupId);
 
         AccountSyncStateEntity buildingState = syncState(buildingGenerationId);
         if (!COMPLETED_STATUS.equals(buildingState.getStatus())) {
-            log.warn("Building generation '{}' has sync status '{}'; its Kafka listener remains stopped",
+            log.warn("Building generation '{}' has sync status '{}'; its Kafka container remains stopped",
                     buildingGenerationId, buildingState.getStatus());
             return;
         }
 
         generationService.markCatchingUp(buildingGenerationId);
-        startListener(BUILDING_LISTENER_ID);
+        containerManager.start(buildingGenerationId, true);
         log.info("Building generation '{}' is catching up using consumer group '{}'",
-                buildingGenerationId, buildingConsumerGroupId);
+                buildingGenerationId, buildingGroupId);
     }
 
     private void bootstrapGeneration(UUID generationId, String targetConsumerGroupId) {
@@ -103,11 +99,7 @@ public class AccountSyncBootstrapCoordinator implements ApplicationRunner {
         }
 
         if (OFFSETS_INITIALIZING_STATUS.equals(syncState.getStatus())) {
-            if (targetConsumerGroupId == null) {
-                offsetInitializationService.initializeOffsets(generationId);
-            } else {
-                offsetInitializationService.initializeOffsets(generationId, targetConsumerGroupId);
-            }
+            offsetInitializationService.initializeOffsets(generationId, targetConsumerGroupId);
             syncState = syncState(generationId);
         }
 
@@ -127,16 +119,5 @@ public class AccountSyncBootstrapCoordinator implements ApplicationRunner {
         return syncStateRepository.findBySyncNameAndGenerationId(SYNC_NAME, generationId)
                 .orElseThrow(() -> new IllegalStateException(
                         "Account sync state was not found for generation " + generationId));
-    }
-
-    private void startListener(String listenerId) {
-        MessageListenerContainer listenerContainer = listenerRegistry.getListenerContainer(listenerId);
-        if (listenerContainer == null) {
-            throw new IllegalStateException("Kafka listener container '" + listenerId + "' was not registered");
-        }
-        if (!listenerContainer.isRunning()) {
-            listenerContainer.start();
-            log.info("Kafka listener '{}' started", listenerId);
-        }
     }
 }
