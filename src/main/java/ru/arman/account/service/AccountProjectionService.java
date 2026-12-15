@@ -140,6 +140,12 @@ public class AccountProjectionService {
         advanceProgress(generationId, kafkaPosition);
     }
 
+    @Transactional
+    public void advanceControlEventProgress(UUID generationId, String topic, int partition, long offset) {
+        requireGenerationId(generationId);
+        advanceProgress(generationId, new KafkaPosition(topic, partition, offset));
+    }
+
     private UUID activeGenerationId() {
         ProjectionControlEntity control = projectionControlRepository.findById(CONTROL_KEY)
                 .orElseThrow(() -> new IllegalStateException("Projection control record was not initialized"));
