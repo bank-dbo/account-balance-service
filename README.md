@@ -89,9 +89,37 @@ Events are full snapshots, not deltas. A balance event never changes account met
 
 ## Synchronization
 
-- Initial snapshot loading and reconciliation through gRPC are not implemented yet.
-- The initial snapshot protocol must use an ABS-provided watermark/snapshot token so concurrent Kafka events can be reconciled without gaps.
-- Reconciliation compares ABS versions with local versions and never blindly overwrites a newer projection.
+Initial snapshot loading and reconciliation through gRPC are not implemented yet. The protobuf contract is in `src/main/proto/account_balance_sync.proto`.
+
+### Required ABS consistency guarantee
+
+ABS must expose a snapshot and Kafka boundary that describe the same logical point in its state history. The DBO service must not infer this boundary by independently reading the ABS database and the current Kafka end offsets.
+
+The required semantics of `BeginAccountSnapshot` are:
+
+1. ABS establishes a consistent database view of account and balance state and assigns it an immutable `snapshot_id` and expiring `snapshot_token`.
+2. ABS determines a logical cut in its committed source changes. The snapshot contains the state resulting from all changes up to that cut.
+3. Before returning, ABS guarantees that every Kafka event representing a change included in that snapshot has been published to `account-state-updates`.
+4. ABS returns one `next_offset_exclusive` value for every partition of that topic. For each partition, all relevant events before that offset are already reflected in the snapshot. Events at or after that offset represent changes that the consumer must process after loading the snapshot.
+5. The snapshot pages remain immutable and are read using the same token. An expired token must fail explicitly; the client must start a new snapshot rather than silently continue against a different view.
+
+A suitable ABS-side implementation is to coordinate the database snapshot with its transactional outbox (or equivalent durable change log), then publish a barrier for every Kafka partition after all outbox events belonging to the snapshot cut have been published. The returned partition watermark is the offset immediately after that partition's barrier. The exact mechanism belongs to ABS, but the externally observable guarantee above is mandatory. Merely querying Kafka end offsets after reading the database is not sufficient.
+
+### DBO bootstrap sequence
+
+The consumer must not create a gap between snapshot loading and normal event processing. The intended bootstrap flow is:
+
+1. Ensure the account-state consumer is not concurrently applying records while the initial projection is being replaced.
+2. Call `BeginAccountSnapshot` and persist the snapshot ID and all partition watermarks as synchronization state.
+3. Fetch every page using the same snapshot token and apply the account and balance records to the projection. Snapshot application must be idempotent and must not overwrite a newer local version.
+4. Initialize the consumer group's offset for each partition to the returned `next_offset_exclusive` value before normal consumption resumes.
+5. Resume consumption. Records at or after each watermark are applied through the existing Kafka projection path.
+
+If the process fails before the snapshot and offsets are both committed as a completed bootstrap, it must resume or restart the bootstrap safely; it must not mark synchronization complete with only part of the snapshot applied. Snapshot pages, local projection changes, and synchronization status therefore need explicit progress tracking.
+
+For an individual missing account, `GetAccount` provides a point lookup and is not a replacement for the full snapshot protocol. The caller must still verify that the returned `customer_id` matches the authenticated JWT customer ID before returning account data.
+
+Reconciliation compares ABS versions with local versions and never blindly overwrites a newer projection.
 
 ## Initial scope
 
