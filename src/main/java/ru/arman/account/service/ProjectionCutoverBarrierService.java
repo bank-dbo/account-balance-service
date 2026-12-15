@@ -5,6 +5,7 @@ import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
 import java.util.UUID;
+import java.time.Instant;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.apache.kafka.clients.consumer.ConsumerRecord;
@@ -15,11 +16,13 @@ import ru.arman.account.entity.AccountSyncStateEntity;
 import ru.arman.account.entity.ProjectionGenerationBarrierRegistrationEntity;
 import ru.arman.account.entity.ProjectionGenerationBarrierRegistrationId;
 import ru.arman.account.entity.ProjectionGenerationEntity;
+import ru.arman.account.entity.ProjectionGenerationCutoverRequestEntity;
 import ru.arman.account.entity.ProjectionGenerationPartitionBarrierEntity;
 import ru.arman.account.entity.ProjectionGenerationPartitionBarrierId;
 import ru.arman.account.repository.AccountSyncPartitionStateRepository;
 import ru.arman.account.repository.AccountSyncStateRepository;
 import ru.arman.account.repository.ProjectionGenerationBarrierRegistrationRepository;
+import ru.arman.account.repository.ProjectionGenerationCutoverRequestRepository;
 import ru.arman.account.repository.ProjectionGenerationPartitionBarrierRepository;
 import ru.arman.account.repository.ProjectionGenerationPartitionProgressRepository;
 import ru.arman.account.repository.ProjectionGenerationRepository;
@@ -37,9 +40,90 @@ public class ProjectionCutoverBarrierService {
     private final AccountSyncStateRepository syncStateRepository;
     private final AccountSyncPartitionStateRepository syncPartitionRepository;
     private final ProjectionGenerationRepository generationRepository;
+    private final ProjectionGenerationCutoverRequestRepository cutoverRequestRepository;
     private final ProjectionGenerationBarrierRegistrationRepository registrationRepository;
     private final ProjectionGenerationPartitionBarrierRepository barrierRepository;
     private final ProjectionGenerationPartitionProgressRepository progressRepository;
+
+    @Transactional
+    public ProjectionGenerationCutoverRequestEntity prepareCutoverRequest(UUID generationId) {
+        ProjectionGenerationEntity generation = generationRepository.findById(generationId)
+                .orElseThrow(() -> new IllegalArgumentException("Projection generation not found: " + generationId));
+        if (!CATCHING_UP.equals(generation.getStatus())) {
+            throw new IllegalStateException("Cutover barrier can only be requested while generation is CATCHING_UP");
+        }
+
+        ProjectionGenerationCutoverRequestEntity existing = cutoverRequestRepository.findById(generationId)
+                .orElse(null);
+        if (existing != null) {
+            return existing;
+        }
+
+        AccountSyncStateEntity syncState = syncStateRepository
+                .findBySyncNameAndGenerationId(SYNC_NAME, generationId)
+                .orElseThrow(() -> new IllegalStateException("Snapshot sync state is missing"));
+        requireText(syncState.getSnapshotId(), "snapshotId");
+        requireText(syncState.getKafkaTopic(), "kafkaTopic");
+
+        List<Integer> expectedPartitions = syncPartitionRepository.findAll().stream()
+                .filter(row -> SYNC_NAME.equals(row.getId().getSyncName())
+                        && generationId.equals(row.getId().getGenerationId())
+                        && syncState.getKafkaTopic().equals(row.getId().getTopic()))
+                .map(row -> row.getId().getPartitionId())
+                .sorted()
+                .toList();
+        if (expectedPartitions.isEmpty()) {
+            throw new IllegalStateException("Snapshot Kafka partition set is empty");
+        }
+
+        ProjectionGenerationCutoverRequestEntity request = new ProjectionGenerationCutoverRequestEntity();
+        request.setGenerationId(generationId);
+        request.setSnapshotId(syncState.getSnapshotId());
+        request.setCutoverRequestId(UUID.randomUUID().toString());
+        request.setKafkaTopic(syncState.getKafkaTopic());
+        request.setStatus("REQUESTED");
+        return cutoverRequestRepository.save(request);
+    }
+
+    @Transactional
+    public void completeCutoverRequest(
+            UUID generationId,
+            String snapshotId,
+            String cutoverRequestId,
+            String barrierId,
+            String topic,
+            List<Integer> partitions
+    ) {
+        ProjectionGenerationCutoverRequestEntity request = cutoverRequestRepository.findById(generationId)
+                .orElseThrow(() -> new IllegalStateException("Cutover request was not persisted"));
+        requireEquals(request.getSnapshotId(), snapshotId, "snapshotId");
+        requireEquals(request.getCutoverRequestId(), cutoverRequestId, "cutoverRequestId");
+        requireEquals(request.getKafkaTopic(), topic, "kafkaTopic");
+        requireText(barrierId, "barrierId");
+
+        if ("REGISTERED".equals(request.getStatus())) {
+            requireEquals(request.getBarrierId(), barrierId, "barrierId");
+            return;
+        }
+
+        registerBarrier(generationId, snapshotId, cutoverRequestId, barrierId, topic, partitions);
+        request.setBarrierId(barrierId);
+        request.setStatus("REGISTERED");
+        request.setRegisteredAt(Instant.now());
+        request.setLastError(null);
+        cutoverRequestRepository.save(request);
+    }
+
+    @Transactional
+    public void recordCutoverRequestFailure(UUID generationId, RuntimeException exception) {
+        cutoverRequestRepository.findById(generationId).ifPresent(request -> {
+            String message = exception.getMessage() == null
+                    ? exception.getClass().getSimpleName()
+                    : exception.getMessage();
+            request.setLastError(message.length() <= 4000 ? message : message.substring(0, 4000));
+            cutoverRequestRepository.save(request);
+        });
+    }
 
     @Transactional
     public void registerBarrier(
@@ -64,6 +148,7 @@ public class ProjectionCutoverBarrierService {
         if (!snapshotId.equals(syncState.getSnapshotId())) {
             throw new IllegalArgumentException("Barrier snapshotId does not match the generation snapshot");
         }
+        requireEquals(syncState.getKafkaTopic(), topic, "kafkaTopic");
 
         Set<Integer> expected = new HashSet<>();
         for (AccountSyncPartitionStateEntity partition : syncPartitionRepository.findAll()) {
