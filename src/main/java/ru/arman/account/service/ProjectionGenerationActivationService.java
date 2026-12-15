@@ -49,6 +49,7 @@ public class ProjectionGenerationActivationService {
             throw new IllegalStateException("Requested generation is not the current building generation");
         }
 
+        boolean previousActiveWasRunning = containerManager.isRunning(activeGenerationId);
         try {
             // stop() waits for listener shutdown; in-flight records finish before the database comparison.
             // Kafka retains newly published records while both consumer groups are stopped.
@@ -64,12 +65,16 @@ public class ProjectionGenerationActivationService {
                     result.activeGenerationId(), result.previousGenerationId());
             return result;
         } catch (RuntimeException exception) {
-            restoreContainersAfterFailure(activeGenerationId, buildingGenerationId);
+            restoreContainersAfterFailure(activeGenerationId, buildingGenerationId, previousActiveWasRunning);
             throw exception;
         }
     }
 
-    private void restoreContainersAfterFailure(UUID previousActiveId, UUID attemptedBuildingId) {
+    private void restoreContainersAfterFailure(
+            UUID previousActiveId,
+            UUID attemptedBuildingId,
+            boolean previousActiveWasRunning
+    ) {
         ProjectionControlEntity current = controlRepository.findById(CONTROL_KEY)
                 .orElseThrow(() -> new IllegalStateException("Projection control row disappeared during activation"));
         UUID committedActiveId = current.getActiveGenerationId();
@@ -81,7 +86,9 @@ public class ProjectionGenerationActivationService {
             return;
         }
 
-        containerManager.start(previousActiveId, false);
+        if (previousActiveWasRunning) {
+            containerManager.start(previousActiveId, false);
+        }
         if (attemptedBuildingId.equals(committedBuildingId)) {
             containerManager.start(attemptedBuildingId, true);
         }
