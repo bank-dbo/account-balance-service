@@ -315,8 +315,6 @@ databaseChangeLog:
               - column:
                   name: barrier_id
                   type: VARCHAR(128)
-                  constraints:
-                    nullable: false
               - column:
                   name: registered_at
                   type: TIMESTAMP WITH TIME ZONE
