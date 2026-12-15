@@ -1,0 +1,127 @@
+package ru.arman.account.service;
+
+import java.time.Instant;
+import java.util.Set;
+import java.util.UUID;
+import lombok.RequiredArgsConstructor;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+import ru.arman.account.entity.ProjectionControlEntity;
+import ru.arman.account.entity.ProjectionGenerationEntity;
+import ru.arman.account.repository.ProjectionControlRepository;
+import ru.arman.account.repository.ProjectionGenerationRepository;
+
+@Service
+@RequiredArgsConstructor
+public class ProjectionGenerationService {
+
+    private static final String CONTROL_KEY = "ACCOUNT_STATE";
+
+    private static final String BUILDING = "BUILDING";
+    private static final String SNAPSHOT_LOADING = "SNAPSHOT_LOADING";
+    private static final String FAILED = "FAILED";
+
+    private static final Set<String> ABORTABLE_STATUSES = Set.of(
+            BUILDING,
+            SNAPSHOT_LOADING,
+            "SNAPSHOT_EXPIRED",
+            "CATCHING_UP",
+            "READY_TO_ACTIVATE"
+    );
+
+    private final ProjectionControlRepository controlRepository;
+    private final ProjectionGenerationRepository generationRepository;
+
+    @Transactional
+    public UUID createGeneration() {
+        ProjectionControlEntity control = lockControl();
+
+        if (control.getActiveGenerationId() == null) {
+            throw new IllegalStateException("Active projection generation is not configured");
+        }
+
+        if (control.getBuildingGenerationId() != null) {
+            throw new IllegalStateException("A projection generation is already being built");
+        }
+
+        ProjectionGenerationEntity generation = new ProjectionGenerationEntity();
+        generation.setGenerationId(UUID.randomUUID());
+        generation.setStatus(BUILDING);
+
+        generationRepository.saveAndFlush(generation);
+
+        control.setBuildingGenerationId(generation.getGenerationId());
+        controlRepository.save(control);
+
+        return generation.getGenerationId();
+    }
+
+    @Transactional
+    public void markSnapshotLoading(UUID generationId) {
+        ProjectionControlEntity control = lockControl();
+        ProjectionGenerationEntity generation = requireBuildingGeneration(control, generationId);
+
+        if (!BUILDING.equals(generation.getStatus())) {
+            throw new IllegalStateException(
+                    "Cannot start snapshot loading from generation status " + generation.getStatus()
+            );
+        }
+
+        generation.setStatus(SNAPSHOT_LOADING);
+        generationRepository.save(generation);
+    }
+
+    @Transactional
+    public void failGeneration(UUID generationId, String reason) {
+        ProjectionControlEntity control = lockControl();
+        ProjectionGenerationEntity generation = generationRepository.findById(generationId)
+                .orElseThrow(() -> new IllegalArgumentException(
+                        "Projection generation not found: " + generationId
+                ));
+
+        if (!generationId.equals(control.getBuildingGenerationId())) {
+            throw new IllegalStateException("Generation is not the current building generation");
+        }
+
+        if (!ABORTABLE_STATUSES.contains(generation.getStatus())) {
+            throw new IllegalStateException(
+                    "Cannot fail generation from status " + generation.getStatus()
+            );
+        }
+
+        generation.setStatus(FAILED);
+        generation.setLastError(normalizeReason(reason));
+        control.setBuildingGenerationId(null);
+
+        generationRepository.save(generation);
+        controlRepository.save(control);
+    }
+
+    private ProjectionControlEntity lockControl() {
+        return controlRepository.findByControlKeyForUpdate(CONTROL_KEY)
+                .orElseThrow(() -> new IllegalStateException(
+                        "Projection control row is not initialized: " + CONTROL_KEY
+                ));
+    }
+
+    private ProjectionGenerationEntity requireBuildingGeneration(
+            ProjectionControlEntity control,
+            UUID generationId
+    ) {
+        if (!generationId.equals(control.getBuildingGenerationId())) {
+            throw new IllegalStateException("Generation is not the current building generation");
+        }
+
+        return generationRepository.findById(generationId)
+                .orElseThrow(() -> new IllegalStateException(
+                        "Building generation does not exist: " + generationId
+                ));
+    }
+
+    private String normalizeReason(String reason) {
+        if (reason == null || reason.isBlank()) {
+            return "Generation build was aborted";
+        }
+        return reason.length() <= 4000 ? reason : reason.substring(0, 4000);
+    }
+}
