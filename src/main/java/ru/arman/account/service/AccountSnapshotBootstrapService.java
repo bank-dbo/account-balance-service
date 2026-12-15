@@ -4,28 +4,36 @@ import io.grpc.StatusRuntimeException;
 import java.time.Instant;
 import java.util.HashSet;
 import java.util.Set;
+import java.util.UUID;
 import java.util.concurrent.TimeUnit;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
 import ru.arman.account.entity.AccountSyncStateEntity;
+import ru.arman.account.entity.ProjectionControlEntity;
 import ru.arman.account.grpc.v1.AccountBalanceSyncServiceGrpc;
 import ru.arman.account.grpc.v1.BeginAccountSnapshotRequest;
 import ru.arman.account.grpc.v1.BeginAccountSnapshotResponse;
 import ru.arman.account.grpc.v1.KafkaPartitionWatermark;
 import ru.arman.account.repository.AccountSyncStateRepository;
+import ru.arman.account.repository.ProjectionControlRepository;
 
 @Service
 @RequiredArgsConstructor
 @Slf4j
 public class AccountSnapshotBootstrapService {
     private static final String SYNC_NAME = "ACCOUNT_STATE";
+    private static final String CONTROL_KEY = "ACCOUNT_STATE";
     private static final String COMPLETED = "COMPLETED";
+    private static final String BUILDING = "BUILDING";
 
     private final AccountBalanceSyncServiceGrpc.AccountBalanceSyncServiceBlockingStub absStub;
     private final AccountSyncStateRepository syncStateRepository;
     private final AccountSyncStatePersistenceService persistenceService;
+    private final ProjectionControlRepository projectionControlRepository;
+    private final ProjectionGenerationService generationService;
 
     @Value("${app.kafka.topics.account-state-updates:account-state-updates}")
     private String expectedKafkaTopic;
@@ -33,16 +41,31 @@ public class AccountSnapshotBootstrapService {
     @Value("${app.abs.grpc.snapshot-scope:}")
     private String snapshotScope;
 
+    @Transactional
     public AccountSyncStateEntity beginOrResumeSnapshot() {
-        AccountSyncStateEntity existing = syncStateRepository.findById(SYNC_NAME).orElse(null);
+        ProjectionControlEntity control = projectionControlRepository.findById(CONTROL_KEY)
+                .orElseThrow(() -> new IllegalStateException("Projection control record was not initialized"));
+        UUID generationId = control.getBuildingGenerationId() != null
+                ? control.getBuildingGenerationId()
+                : control.getActiveGenerationId();
+        if (generationId == null) {
+            throw new IllegalStateException("No projection generation is available for snapshot bootstrap");
+        }
+
+        AccountSyncStateEntity existing = syncStateRepository
+                .findBySyncNameAndGenerationId(SYNC_NAME, generationId).orElse(null);
         if (existing != null) {
             if (COMPLETED.equals(existing.getStatus())) {
-                log.info("Account snapshot bootstrap is already completed");
+                log.info("Account snapshot bootstrap is already completed for generation '{}'", generationId);
             } else {
-                log.info("Resuming account snapshot '{}' with status '{}'",
-                        existing.getSnapshotId(), existing.getStatus());
+                log.info("Resuming account snapshot '{}' for generation '{}' with status '{}'",
+                        existing.getSnapshotId(), generationId, existing.getStatus());
             }
             return existing;
+        }
+
+        if (control.getBuildingGenerationId() != null) {
+            generationService.markSnapshotLoading(generationId);
         }
 
         BeginAccountSnapshotResponse snapshot;
@@ -57,9 +80,9 @@ public class AccountSnapshotBootstrapService {
         }
 
         validateSnapshot(snapshot);
-        AccountSyncStateEntity saved = persistenceService.saveNewSnapshot(snapshot);
-        log.info("Started account snapshot '{}' for topic '{}' with {} partition watermarks",
-                saved.getSnapshotId(), saved.getKafkaTopic(), snapshot.getPartitionWatermarksCount());
+        AccountSyncStateEntity saved = persistenceService.saveNewSnapshot(snapshot, generationId);
+        log.info("Started account snapshot '{}' for generation '{}' and topic '{}' with {} partition watermarks",
+                saved.getSnapshotId(), generationId, saved.getKafkaTopic(), snapshot.getPartitionWatermarksCount());
         return saved;
     }
 
