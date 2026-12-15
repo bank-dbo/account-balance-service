@@ -2,7 +2,10 @@ package ru.arman.account.messaging.consumer;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import jakarta.annotation.PreDestroy;
+import java.time.Duration;
 import java.util.UUID;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.TimeUnit;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ConcurrentMap;
 import lombok.extern.slf4j.Slf4j;
@@ -23,6 +26,7 @@ public class ProjectionGenerationKafkaContainerManager {
     private final AccountProjectionEventConsumer eventConsumer;
     private final String topic;
     private final String groupPrefix;
+    private final Duration stopTimeout;
     private final ConcurrentMap<UUID, ConcurrentMessageListenerContainer<Object, Object>> containers =
             new ConcurrentHashMap<>();
     private final ConcurrentMap<UUID, Boolean> buildingRoles = new ConcurrentHashMap<>();
@@ -32,13 +36,15 @@ public class ProjectionGenerationKafkaContainerManager {
             DefaultErrorHandler errorHandler,
             AccountProjectionEventConsumer eventConsumer,
             @Value("${app.kafka.topics.account-state-updates:account-state-updates}") String topic,
-            @Value("${app.kafka.consumer.generation-group-prefix:account-balance-service}") String groupPrefix
+            @Value("${app.kafka.consumer.generation-group-prefix:account-balance-service}") String groupPrefix,
+            @Value("${app.kafka.consumer.stop-timeout:30s}") Duration stopTimeout
     ) {
         this.consumerFactory = consumerFactory;
         this.errorHandler = errorHandler;
         this.eventConsumer = eventConsumer;
         this.topic = topic;
         this.groupPrefix = groupPrefix;
+        this.stopTimeout = stopTimeout;
     }
 
     public String consumerGroupId(UUID generationId) {
@@ -53,7 +59,7 @@ public class ProjectionGenerationKafkaContainerManager {
         return groupPrefix + "-" + generationId;
     }
 
-    public void start(UUID generationId, boolean building) {
+    public synchronized void start(UUID generationId, boolean building) {
         String groupId = consumerGroupId(generationId);
         containers.compute(generationId, (id, existing) -> {
             if (existing != null && existing.isRunning()
@@ -92,15 +98,23 @@ public class ProjectionGenerationKafkaContainerManager {
         });
     }
 
-    public void stop(UUID generationId) {
+    public synchronized void stop(UUID generationId) {
         ConcurrentMessageListenerContainer<Object, Object> container = containers.get(generationId);
         if (container == null) {
             return;
         }
 
-        container.stop();
-        if (container.isRunning()) {
-            throw new IllegalStateException("Kafka container did not stop cleanly for generation " + generationId);
+        CountDownLatch stopped = new CountDownLatch(1);
+        container.stop(stopped::countDown);
+        try {
+            if (!stopped.await(stopTimeout.toMillis(), TimeUnit.MILLISECONDS) || container.isRunning()) {
+                throw new IllegalStateException("Kafka container did not stop within " + stopTimeout
+                        + " for generation " + generationId);
+            }
+        } catch (InterruptedException exception) {
+            Thread.currentThread().interrupt();
+            throw new IllegalStateException("Interrupted while stopping Kafka container for generation "
+                    + generationId, exception);
         }
 
         containers.remove(generationId, container);
@@ -109,11 +123,11 @@ public class ProjectionGenerationKafkaContainerManager {
     }
 
     @PreDestroy
-    public void stopAll() {
+    public synchronized void stopAll() {
         containers.keySet().forEach(this::stop);
     }
 
-    public boolean isRunning(UUID generationId) {
+    public synchronized boolean isRunning(UUID generationId) {
         ConcurrentMessageListenerContainer<Object, Object> container = containers.get(generationId);
         return container != null && container.isRunning();
     }
