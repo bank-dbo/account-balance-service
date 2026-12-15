@@ -59,6 +59,7 @@ public class AccountProjectionService {
         requireGenerationId(generationId);
 
         if (isAlreadyProcessed(event.eventId(), generationId)) {
+            advanceProgress(generationId, kafkaPosition);
             return;
         }
 
@@ -113,6 +114,7 @@ public class AccountProjectionService {
         requireGenerationId(generationId);
 
         if (isAlreadyProcessed(event.eventId(), generationId)) {
+            advanceProgress(generationId, kafkaPosition);
             return;
         }
 
@@ -180,12 +182,6 @@ public class AccountProjectionService {
         if (updated != 1) {
             throw new IllegalStateException("Kafka partition progress was not initialized for generation "
                     + generationId + ", topic " + position.topic() + ", partition " + position.partition());
-        }
-    }
-
-    private void validateKafkaPosition(String topic, int partition, long offset) {
-        if (topic == null || topic.isBlank() || partition < 0 || offset < 0) {
-            throw new IllegalArgumentException("Invalid Kafka record position");
         }
     }
 
