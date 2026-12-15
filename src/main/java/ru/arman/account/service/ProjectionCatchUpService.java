@@ -8,7 +8,6 @@ import java.util.concurrent.TimeUnit;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.apache.kafka.clients.admin.AdminClient;
-import org.apache.kafka.clients.admin.ListOffsetsResult;
 import org.apache.kafka.clients.admin.OffsetSpec;
 import org.apache.kafka.common.TopicPartition;
 import org.springframework.beans.factory.annotation.Value;
@@ -19,6 +18,7 @@ import ru.arman.account.entity.ProjectionControlEntity;
 import ru.arman.account.repository.AccountSyncPartitionStateRepository;
 import ru.arman.account.repository.AccountSyncStateRepository;
 import ru.arman.account.repository.ProjectionControlRepository;
+import ru.arman.account.repository.ProjectionGenerationRepository;
 
 @Service
 @RequiredArgsConstructor
@@ -26,13 +26,13 @@ import ru.arman.account.repository.ProjectionControlRepository;
 public class ProjectionCatchUpService {
     private static final String SYNC_NAME = "ACCOUNT_STATE";
     private static final String COMPLETED = "COMPLETED";
-    private static final String CATCHING_UP = "CATCHING_UP";
     private static final String CONTROL_KEY = "ACCOUNT_STATE";
 
     private final AdminClient adminClient;
     private final AccountSyncStateRepository syncStateRepository;
     private final AccountSyncPartitionStateRepository partitionStateRepository;
     private final ProjectionControlRepository projectionControlRepository;
+    private final ProjectionGenerationRepository generationRepository;
 
     @Value("${app.kafka.consumer.building-group-id:account-balance-service-building}")
     private String buildingConsumerGroupId;
@@ -48,6 +48,13 @@ public class ProjectionCatchUpService {
                 .orElseThrow(() -> new IllegalStateException("Sync state was not found for generation " + generationId));
         if (!COMPLETED.equals(syncState.getStatus())) {
             throw new IllegalStateException("Snapshot bootstrap is not completed for generation " + generationId);
+        }
+
+        String generationStatus = generationRepository.findById(generationId)
+                .orElseThrow(() -> new IllegalStateException("Projection generation was not found: " + generationId))
+                .getStatus();
+        if (!"CATCHING_UP".equals(generationStatus)) {
+            throw new IllegalStateException("Projection generation is not in CATCHING_UP status: " + generationStatus);
         }
 
         List<AccountSyncPartitionStateEntity> partitions = partitionStateRepository.findAll().stream()
