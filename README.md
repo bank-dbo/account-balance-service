@@ -111,7 +111,7 @@ Projection data is generation-scoped from the initial database schema:
 
 The generation registry permits at most one active generation and at most one in-progress generation. Lifecycle statuses are `BUILDING`, `SNAPSHOT_LOADING`, `SNAPSHOT_EXPIRED`, `CATCHING_UP`, `READY_TO_ACTIVATE`, `ACTIVE`, `RETIRED`, and `FAILED`.
 
-The initial snapshot bootstrap writes into the seeded active generation. A rebuild uses a separate building generation and a dedicated Kafka consumer group (`account-balance-service-building` by default), so active and building projections receive the same source events independently. REST reads continue to use only the active generation. The building generation remains isolated until an explicit, safe activation protocol is implemented.
+The initial snapshot bootstrap writes into the seeded active generation. A rebuild uses a separate building generation and a generation-specific Kafka consumer group, so active and building projections receive the same source events independently. REST reads continue to use only the active generation. The building generation remains isolated until an explicit, safe activation protocol is implemented.
 
 
 ## Synchronization
@@ -191,7 +191,7 @@ The password value is not committed to this repository. It must be supplied thro
 - JPA projection entities and repositories.
 - Read-only customer-scoped REST endpoints backed by PostgreSQL.
 - Kafka consumer for ABS account and balance snapshots with version checks and transactional idempotency.
-- Kafka listener startup is gated by `AccountSyncBootstrapCoordinator`: it starts only when the `ACCOUNT_STATE` synchronization record has status `COMPLETED`. If the record is missing or has any other status, the listener remains stopped. On restart after completion, existing consumer-group offsets are reused and are not reset by the coordinator.
+- Kafka container startup is gated by `AccountSyncBootstrapCoordinator`: a generation's container starts only when its `ACCOUNT_STATE` synchronization record has status `COMPLETED`. On restart, the generation-specific consumer-group offsets are reused and are not reset by the coordinator.
 - gRPC client dependencies, protobuf/gRPC stub generation, and a configurable ABS channel (`ABS_GRPC_HOST`, `ABS_GRPC_PORT`) are configured. The channel currently uses plaintext transport for local development.
 - `AccountSnapshotBootstrapService` can call `BeginAccountSnapshot`, validate the descriptor and partition watermarks, and persist the snapshot token, expiry, topic, and watermarks in one database transaction. An existing synchronization record is reused on restart.
 - `AccountSnapshotPageService` loads immutable ABS snapshot pages using the persisted cursor. Account and balance projection updates plus cursor advancement are atomic per page. Deterministic event IDs make replay of a page safe after a crash. The final page moves the sync state to `OFFSETS_INITIALIZING`.
