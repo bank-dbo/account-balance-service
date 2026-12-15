@@ -36,7 +36,7 @@ public class AccountSnapshotPageService {
     }
 
     public boolean loadNextPage() {
-        AccountSyncStateEntity syncState = syncStateRepository.findById(SYNC_NAME)
+        AccountSyncStateEntity syncState = syncStateRepository.findTopBySyncNameOrderByStartedAtDesc(SYNC_NAME)
                 .orElseThrow(() -> new IllegalStateException("Account snapshot bootstrap has not been started"));
 
         if (!SNAPSHOT_LOADING.equals(syncState.getStatus())) {
@@ -80,8 +80,9 @@ public class AccountSnapshotPageService {
         }
 
         pagePersistenceService.applyPage(syncState.getSnapshotId(), page.getNextPageToken(), page.getItemsList());
-        log.info("Applied {} account snapshot items for snapshot '{}'; more pages: {}",
-                page.getItemsCount(), syncState.getSnapshotId(), !page.getNextPageToken().isBlank());
+        log.info("Applied {} account snapshot items for snapshot '{}' (generation '{}'); more pages: {}",
+                page.getItemsCount(), syncState.getSnapshotId(), syncState.getGenerationId(),
+                !page.getNextPageToken().isBlank());
         return !page.getNextPageToken().isBlank();
     }
 }
