@@ -30,9 +30,11 @@ databaseChangeLog:
                   type: VARCHAR(100)
                   constraints:
                     nullable: false
-                    foreignKeyName: fk_sync_partition_state_sync
-                    references: account_sync_state(sync_name)
-                    deleteCascade: true
+              - column:
+                  name: generation_id
+                  type: UUID
+                  constraints:
+                    nullable: false
               - column:
                   name: topic
                   type: VARCHAR(249)
@@ -56,8 +58,15 @@ databaseChangeLog:
                     nullable: false
         - addPrimaryKey:
             tableName: account_sync_partition_state
-            columnNames: sync_name, topic, partition_id
+            columnNames: sync_name, generation_id, topic, partition_id
             constraintName: pk_account_sync_partition_state
+        - addForeignKeyConstraint:
+            baseTableName: account_sync_partition_state
+            baseColumnNames: sync_name, generation_id
+            referencedTableName: account_sync_state
+            referencedColumnNames: sync_name, generation_id
+            constraintName: fk_sync_partition_state_sync
+            onDelete: CASCADE
         - sql:
             sql: ALTER TABLE account_sync_partition_state ADD CONSTRAINT chk_sync_partition_state_partition_nonnegative CHECK (partition_id >= 0)
         - sql:
