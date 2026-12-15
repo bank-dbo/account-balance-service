@@ -24,6 +24,10 @@ public class AccountProjectionEventConsumer {
 
     @KafkaListener(topics = "${app.kafka.topics.account-state-updates:account-state-updates}")
     public void consume(JsonNode payload) {
+        if (payload == null || !payload.isObject()) {
+            throw new IllegalArgumentException("Account state event must be a JSON object");
+        }
+
         String eventType = payload.path("eventType").asText();
 
         switch (eventType) {
