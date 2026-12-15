@@ -72,6 +72,23 @@ public class ProjectionGenerationService {
     }
 
     @Transactional
+    public void markCatchingUp(UUID generationId) {
+        ProjectionControlEntity control = lockControl();
+        ProjectionGenerationEntity generation = requireBuildingGeneration(control, generationId);
+
+        if ("CATCHING_UP".equals(generation.getStatus())) {
+            return;
+        }
+        if (!"SNAPSHOT_LOADING".equals(generation.getStatus())) {
+            throw new IllegalStateException("Cannot start catch-up from generation status " + generation.getStatus());
+        }
+
+        generation.setStatus("CATCHING_UP");
+        generation.setCompletedAt(Instant.now());
+        generationRepository.save(generation);
+    }
+
+    @Transactional
     public void failGeneration(UUID generationId, String reason) {
         ProjectionControlEntity control = lockControl();
         ProjectionGenerationEntity generation = generationRepository.findById(generationId)
