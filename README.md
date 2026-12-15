@@ -87,6 +87,20 @@ Kafka failure handling:
 
 Events are full snapshots, not deltas. A balance event never changes account metadata, and an account event never changes the balance.
 
+## Projection generations
+
+The generation registry is the foundation for safe full projection rebuilds. It is introduced additively and is not yet used by the current REST or Kafka processing paths.
+
+- `projection_generation` stores the lifecycle and snapshot metadata for each projection generation.
+- `projection_control` contains the single `ACCOUNT_STATE` control row with pointers to the active and building generations.
+- PostgreSQL constraints allow at most one active generation and at most one in-progress generation. An expired generation remains reserved until an explicit, safe abort/cleanup workflow is implemented.
+- The initial control row has no active generation because the existing account and balance tables have not yet been migrated to generation-scoped keys.
+- Existing `accounts`, `account_balances`, `processed_events`, and the current snapshot bootstrap remain unchanged in this stage.
+
+Generation lifecycle statuses are `BUILDING`, `SNAPSHOT_LOADING`, `SNAPSHOT_EXPIRED`, `CATCHING_UP`, `READY_TO_ACTIVATE`, `ACTIVE`, `RETIRED`, and `FAILED`.
+
+This is intentionally only the registry/control-plane foundation. The next stage must add `generation_id` to account and balance rows, make processed-event idempotency generation-aware, migrate the existing projection into an initial generation, and update REST reads to resolve the active generation. Until those changes are complete, do not create or activate generations through application code.
+
 ## Synchronization
 
 The initial snapshot flow is being implemented in stages. The protobuf contract is in `src/main/proto/account_balance_sync.proto`; the service can request a snapshot descriptor from ABS, persist its identity/token/expiry and partition watermarks, and load pages using the saved opaque cursor. Each page's projection updates and cursor advancement are committed in one PostgreSQL transaction. Kafka offsets are initialized from the ABS watermarks after all pages are loaded.
@@ -159,6 +173,7 @@ The password value is not committed to this repository. It must be supplied thro
 ## Current implementation status
 
 - Initial account and balance projection schema.
+- Additive projection-generation registry and control pointer schema, with JPA entities and repositories. Generation-aware account storage and runtime switching are not implemented yet.
 - Kafka processed-event and synchronization-state schema.
 - JPA projection entities and repositories.
 - Read-only customer-scoped REST endpoints backed by PostgreSQL.
