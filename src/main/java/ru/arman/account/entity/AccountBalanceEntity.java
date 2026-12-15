@@ -7,7 +7,14 @@ import jakarta.persistence.Table;
 import java.math.BigDecimal;
 import java.time.Instant;
 import java.util.UUID;
+import lombok.AccessLevel;
+import lombok.Getter;
+import lombok.NoArgsConstructor;
+import lombok.Setter;
 
+@Getter
+@Setter
+@NoArgsConstructor(access = AccessLevel.PROTECTED)
 @Entity
 @Table(name = "account_balances")
 public class AccountBalanceEntity {
@@ -26,14 +33,4 @@ public class AccountBalanceEntity {
     private Instant absUpdatedAt;
     @Column(name = "updated_at", nullable = false, insertable = false, updatable = false)
     private Instant updatedAt;
-
-    protected AccountBalanceEntity() {}
-
-    public UUID getAccountId() { return accountId; }
-    public BigDecimal getCurrentBalance() { return currentBalance; }
-    public BigDecimal getAvailableBalance() { return availableBalance; }
-    public BigDecimal getBlockedAmount() { return blockedAmount; }
-    public long getBalanceVersion() { return balanceVersion; }
-    public Instant getAbsUpdatedAt() { return absUpdatedAt; }
-    public Instant getUpdatedAt() { return updatedAt; }
 }
