@@ -32,6 +32,12 @@ databaseChangeLog:
             tableName: processed_events
             columnNames: generation_id, event_id, consumer_name
             constraintName: pk_processed_events
+        - addForeignKeyConstraint:
+            baseTableName: processed_events
+            baseColumnNames: generation_id
+            referencedTableName: projection_generation
+            referencedColumnNames: generation_id
+            constraintName: fk_processed_events_generation
         - createTable:
             tableName: account_sync_state
             columns:
