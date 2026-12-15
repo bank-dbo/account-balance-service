@@ -179,6 +179,12 @@ databaseChangeLog:
             tableName: accounts
             columnNames: generation_id, account_id
             constraintName: pk_accounts
+        - addForeignKeyConstraint:
+            baseTableName: accounts
+            baseColumnNames: generation_id
+            referencedTableName: projection_generation
+            referencedColumnNames: generation_id
+            constraintName: fk_accounts_generation
         - createTable:
             tableName: account_balances
             columns:
@@ -240,6 +246,8 @@ databaseChangeLog:
             tableName: accounts
             indexName: idx_accounts_customer_status
             columns:
+              - column:
+                  name: generation_id
               - column:
                   name: customer_id
               - column:
