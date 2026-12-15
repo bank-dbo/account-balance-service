@@ -52,6 +52,9 @@ public class AccountSyncStateEntity {
     @Column(name = "started_at")
     private Instant startedAt;
 
+    @Column(name = "snapshot_expires_at")
+    private Instant snapshotExpiresAt;
+
     @Column(name = "completed_at")
     private Instant completedAt;
 
