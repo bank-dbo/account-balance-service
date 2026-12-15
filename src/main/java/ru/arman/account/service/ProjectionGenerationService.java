@@ -55,6 +55,9 @@ public class ProjectionGenerationService {
 
         ProjectionGenerationEntity active = generationRepository.findById(control.getActiveGenerationId())
                 .orElseThrow(() -> new IllegalStateException("Active projection generation does not exist"));
+        if (!ACTIVE.equals(active.getStatus())) {
+            throw new IllegalStateException("Projection control does not reference an ACTIVE generation");
+        }
         if (!canReplaceIncompleteInitialGeneration(active)) {
             AccountSyncStateEntity activeSync = syncStateRepository
                     .findBySyncNameAndGenerationId(CONTROL_KEY, active.getGenerationId())
