@@ -20,6 +20,7 @@ import ru.arman.account.repository.ProjectionGenerationRepository;
 import ru.arman.account.service.ProjectionCutoverBarrierRequestService;
 import ru.arman.account.service.ProjectionGenerationActivationService;
 import ru.arman.account.service.ProjectionGenerationAbortService;
+import ru.arman.account.service.AccountSyncBootstrapCoordinator;
 import ru.arman.account.service.ProjectionGenerationService;
 
 @RestController
@@ -33,11 +34,18 @@ public class ProjectionGenerationAdminController {
     private final ProjectionGenerationService generationService;
     private final ProjectionGenerationAbortService abortService;
     private final ProjectionGenerationRepository generationRepository;
+    private final AccountSyncBootstrapCoordinator bootstrapCoordinator;
 
     @PostMapping
     public CreateGenerationResponse createGeneration() {
         UUID generationId = generationService.createGeneration();
         return new CreateGenerationResponse(generationId, "BUILDING");
+    }
+
+    @PostMapping("/{generationId}/start")
+    public GenerationStartedResponse startGeneration(@PathVariable UUID generationId) {
+        String status = bootstrapCoordinator.startBuildingGeneration(generationId);
+        return new GenerationStartedResponse(generationId, status);
     }
 
     @GetMapping("/{generationId}")
@@ -123,6 +131,9 @@ public class ProjectionGenerationAdminController {
     }
 
     public record CreateGenerationResponse(UUID generationId, String status) {
+    }
+
+    public record GenerationStartedResponse(UUID generationId, String status) {
     }
 
     public record GenerationStatusResponse(
