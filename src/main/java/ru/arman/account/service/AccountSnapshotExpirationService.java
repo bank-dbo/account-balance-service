@@ -1,5 +1,6 @@
 package ru.arman.account.service;
 
+import java.util.UUID;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -17,9 +18,10 @@ public class AccountSnapshotExpirationService {
     private final AccountSyncStateRepository syncStateRepository;
 
     @Transactional
-    public void markExpired(String snapshotId, String reason) {
-        AccountSyncStateEntity syncState = syncStateRepository.findTopBySyncNameOrderByStartedAtDesc(SYNC_NAME)
-                .orElseThrow(() -> new IllegalStateException("Account sync state was not found"));
+    public void markExpired(UUID generationId, String snapshotId, String reason) {
+        AccountSyncStateEntity syncState = syncStateRepository.findBySyncNameAndGenerationId(SYNC_NAME, generationId)
+                .orElseThrow(() -> new IllegalStateException("Account sync state was not found for generation "
+                        + generationId));
 
         if (!SNAPSHOT_LOADING.equals(syncState.getStatus())
                 || !snapshotId.equals(syncState.getSnapshotId())) {
