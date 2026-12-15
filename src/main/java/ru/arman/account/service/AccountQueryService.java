@@ -11,18 +11,24 @@ import ru.arman.account.dto.AccountBalanceResponse;
 import ru.arman.account.dto.AccountResponse;
 import ru.arman.account.entity.AccountBalanceEntity;
 import ru.arman.account.entity.AccountEntity;
+import ru.arman.account.entity.ProjectionControlEntity;
 import ru.arman.account.repository.AccountBalanceRepository;
 import ru.arman.account.repository.AccountRepository;
+import ru.arman.account.repository.ProjectionControlRepository;
 
 @Service
 @RequiredArgsConstructor
 public class AccountQueryService {
+    private static final String CONTROL_KEY = "ACCOUNT_STATE";
+
     private final AccountRepository accountRepository;
     private final AccountBalanceRepository balanceRepository;
+    private final ProjectionControlRepository projectionControlRepository;
 
     @Transactional(readOnly = true)
     public List<AccountResponse> findAccounts(UUID customerId) {
-        return accountRepository.findAllByCustomerIdOrderByCreatedAtDesc(customerId)
+        UUID generationId = activeGenerationId();
+        return accountRepository.findAllByGenerationIdAndCustomerIdOrderByCreatedAtDesc(generationId, customerId)
                 .stream().map(this::toAccountResponse).toList();
     }
 
@@ -34,15 +40,26 @@ public class AccountQueryService {
     @Transactional(readOnly = true)
     public AccountBalanceResponse findBalance(UUID accountId, UUID customerId) {
         AccountEntity account = findOwnedAccount(accountId, customerId);
-        AccountBalanceEntity balance = balanceRepository.findByAccountId(accountId)
+        AccountBalanceEntity balance = balanceRepository.findByGenerationIdAndAccountId(
+                        account.getGenerationId(), accountId)
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Account balance not found"));
         return new AccountBalanceResponse(accountId, account.getCurrency(), balance.getCurrentBalance(),
                 balance.getAvailableBalance(), balance.getBlockedAmount(), balance.getBalanceVersion(),
                 balance.getAbsUpdatedAt(), "LOCAL_PROJECTION");
     }
 
+    private UUID activeGenerationId() {
+        ProjectionControlEntity control = projectionControlRepository.findById(CONTROL_KEY)
+                .orElseThrow(() -> new IllegalStateException("Projection control record was not initialized"));
+        if (control.getActiveGenerationId() == null) {
+            throw new IllegalStateException("Active projection generation is not configured");
+        }
+        return control.getActiveGenerationId();
+    }
+
     private AccountEntity findOwnedAccount(UUID accountId, UUID customerId) {
-        return accountRepository.findByAccountIdAndCustomerId(accountId, customerId)
+        return accountRepository.findByAccountIdAndGenerationIdAndCustomerId(
+                        accountId, activeGenerationId(), customerId)
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Account not found"));
     }
 
