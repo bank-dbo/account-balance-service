@@ -68,8 +68,10 @@ public class AccountSnapshotBootstrapService {
                 || snapshot.getSnapshotToken().isBlank()
                 || !expectedKafkaTopic.equals(snapshot.getKafkaTopic())
                 || !snapshot.hasCreatedAt() || !snapshot.hasExpiresAt()
-                || !snapshot.getExpiresAt().isAfter(snapshot.getCreatedAt())
-                || !snapshot.getExpiresAt().isAfter(Instant.now())
+                || !Instant.ofEpochSecond(snapshot.getExpiresAt().getSeconds(), snapshot.getExpiresAt().getNanos())
+                        .isAfter(Instant.ofEpochSecond(snapshot.getCreatedAt().getSeconds(), snapshot.getCreatedAt().getNanos()))
+                || !Instant.ofEpochSecond(snapshot.getExpiresAt().getSeconds(), snapshot.getExpiresAt().getNanos())
+                        .isAfter(Instant.now())
                 || snapshot.getPartitionWatermarksCount() == 0) {
             throw new IllegalStateException("ABS returned an invalid or expired account snapshot descriptor");
         }
