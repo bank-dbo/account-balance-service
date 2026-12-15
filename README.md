@@ -131,6 +131,16 @@ For an individual missing account, `GetAccount` provides a point lookup and is n
 
 Reconciliation compares ABS versions with local versions and never blindly overwrites a newer projection.
 
+### Persisted bootstrap state
+
+The synchronization schema is extended for resumable snapshot bootstrap:
+
+- `account_sync_state` stores the lifecycle status, snapshot ID/token, page cursor, and lifecycle timestamps. The cursor and snapshot token are text-sized because ABS returns opaque tokens whose length is not controlled by DBO.
+- `account_sync_partition_state` stores one row per synchronization name, Kafka topic, and partition. It persists the ABS `next_offset_exclusive` watermark and whether that partition's consumer-group offset was initialized.
+- The partition table has a composite primary key and a foreign key to the parent synchronization state; deleting a parent state cascades to its partition rows.
+
+The existing single-partition fields in `account_sync_state` are retained for compatibility with the current event-progress model. The new partition table is the authoritative location for initial snapshot watermarks. The migration is additive and does not delete or rewrite existing synchronization records.
+
 ## Initial scope
 
 This service is read-only. Account opening, transfers, deposits, withdrawals, and balance mutations remain outside this service and are owned by ABS-backed banking workflows.
