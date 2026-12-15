@@ -38,6 +38,10 @@ public class AccountKafkaOffsetInitializationService {
     private String consumerGroupId;
 
     public void initializeOffsets(UUID generationId) {
+        initializeOffsets(generationId, targetConsumerGroupId);
+    }
+
+    public void initializeOffsets(UUID generationId, String targetConsumerGroupId) {
         AccountSyncStateEntity syncState = syncStateRepository.findBySyncNameAndGenerationId(SYNC_NAME, generationId)
                 .orElseThrow(() -> new IllegalStateException("Account sync state was not found for generation "
                         + generationId));
@@ -57,7 +61,7 @@ public class AccountKafkaOffsetInitializationService {
             throw new IllegalStateException("No Kafka partition watermarks were persisted for the snapshot");
         }
 
-        verifyConsumerGroupIsInactive();
+        verifyConsumerGroupIsInactive(targetConsumerGroupId);
         verifyTopicPartitions(syncState.getKafkaTopic(), partitions);
 
         Map<TopicPartition, OffsetAndMetadata> offsets = new HashMap<>();
@@ -69,42 +73,42 @@ public class AccountKafkaOffsetInitializationService {
         }
 
         try {
-            adminClient.alterConsumerGroupOffsets(consumerGroupId, offsets)
+            adminClient.alterConsumerGroupOffsets(targetConsumerGroupId, offsets)
                     .all()
                     .get(30, TimeUnit.SECONDS);
         } catch (Exception exception) {
             throw new IllegalStateException("Failed to initialize Kafka offsets for consumer group '"
-                    + consumerGroupId + "'", exception);
+                    + targetConsumerGroupId + "'", exception);
         }
 
         offsetStatePersistenceService.markOffsetsInitialized(generationId);
         log.info("Initialized {} Kafka partition offsets for consumer group '{}' and generation '{}'",
-                offsets.size(), consumerGroupId, generationId);
+                offsets.size(), targetConsumerGroupId, generationId);
     }
 
-    private void verifyConsumerGroupIsInactive() {
+    private void verifyConsumerGroupIsInactive(String targetConsumerGroupId) {
         try {
             boolean groupExists = adminClient.listConsumerGroups().all().get(15, TimeUnit.SECONDS).stream()
-                    .anyMatch(group -> consumerGroupId.equals(group.groupId()));
+                    .anyMatch(group -> targetConsumerGroupId.equals(group.groupId()));
             if (!groupExists) {
                 return;
             }
 
-            ConsumerGroupDescription description = adminClient.describeConsumerGroups(List.of(consumerGroupId))
-                    .describedGroups().get(consumerGroupId).get(15, TimeUnit.SECONDS);
+            ConsumerGroupDescription description = adminClient.describeConsumerGroups(List.of(targetConsumerGroupId))
+                    .describedGroups().get(targetConsumerGroupId).get(15, TimeUnit.SECONDS);
             ConsumerGroupState state = description.state();
             if (state != ConsumerGroupState.EMPTY && state != ConsumerGroupState.DEAD) {
-                throw new IllegalStateException("Kafka consumer group '" + consumerGroupId
+                throw new IllegalStateException("Kafka consumer group '" + targetConsumerGroupId
                         + "' must be inactive before changing offsets; current state: " + state);
             }
             if (!description.members().isEmpty()) {
-                throw new IllegalStateException("Kafka consumer group '" + consumerGroupId
+                throw new IllegalStateException("Kafka consumer group '" + targetConsumerGroupId
                         + "' still has active members");
             }
         } catch (IllegalStateException exception) {
             throw exception;
         } catch (Exception exception) {
-            throw new IllegalStateException("Unable to verify that Kafka consumer group '" + consumerGroupId
+            throw new IllegalStateException("Unable to verify that Kafka consumer group '" + targetConsumerGroupId
                     + "' is inactive", exception);
         }
     }
