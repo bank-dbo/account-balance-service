@@ -32,3 +32,25 @@ A gRPC fallback must verify the ABS owner against the JWT customer ID. Return 40
 ## Initial scope
 
 This service is read-only. Account opening, transfers, deposits, withdrawals, and balance mutations remain outside this service and are owned by ABS-backed banking workflows.
+
+
+## Database configuration
+
+The service uses the dedicated database provisioned by `bank-dbo/infra`:
+
+- Database: `account_balance_db`
+- Database role: `account_balance_user`
+- Password environment variable: `ACCOUNT_BALANCE_DB_PASSWORD`
+- Container JDBC host: `postgres`, port `5432`
+
+The password value is not committed to this repository. It must be supplied through the local `.env` file consumed by the infrastructure Compose stack.
+
+## Current implementation status
+
+- Initial account and balance projection schema.
+- Kafka processed-event and synchronization-state schema.
+- JPA projection entities and repositories.
+- Read-only customer-scoped REST endpoints backed by PostgreSQL.
+- JWT `customerId` claim is used for ownership filtering.
+
+The gRPC fallback for missing accounts and Kafka event consumers are planned next. Until those components are implemented, REST endpoints read only the local projection.
