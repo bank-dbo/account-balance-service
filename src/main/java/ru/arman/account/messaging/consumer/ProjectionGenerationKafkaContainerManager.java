@@ -25,6 +25,7 @@ public class ProjectionGenerationKafkaContainerManager {
     private final String groupPrefix;
     private final ConcurrentMap<UUID, ConcurrentMessageListenerContainer<Object, Object>> containers =
             new ConcurrentHashMap<>();
+    private final ConcurrentMap<UUID, Boolean> buildingRoles = new ConcurrentHashMap<>();
 
     public ProjectionGenerationKafkaContainerManager(
             ConsumerFactory<Object, Object> consumerFactory,
@@ -55,7 +56,8 @@ public class ProjectionGenerationKafkaContainerManager {
     public void start(UUID generationId, boolean building) {
         String groupId = consumerGroupId(generationId);
         containers.compute(generationId, (id, existing) -> {
-            if (existing != null && existing.isRunning()) {
+            if (existing != null && existing.isRunning()
+                    && Boolean.valueOf(building).equals(buildingRoles.get(id))) {
                 return existing;
             }
             if (existing != null) {
@@ -83,6 +85,7 @@ public class ProjectionGenerationKafkaContainerManager {
             container.setBeanName("projection-generation-" + generationId);
             container.start();
 
+            buildingRoles.put(generationId, building);
             log.info("Started projection Kafka container: generation={}, group={}, building={}",
                     generationId, groupId, building);
             return container;
@@ -91,6 +94,7 @@ public class ProjectionGenerationKafkaContainerManager {
 
     public void stop(UUID generationId) {
         ConcurrentMessageListenerContainer<Object, Object> container = containers.remove(generationId);
+        buildingRoles.remove(generationId);
         if (container != null) {
             container.stop();
             log.info("Stopped projection Kafka container: generation={}", generationId);
