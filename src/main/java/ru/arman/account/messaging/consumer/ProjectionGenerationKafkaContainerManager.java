@@ -67,7 +67,9 @@ public class ProjectionGenerationKafkaContainerManager {
                 return existing;
             }
             if (existing != null) {
-                existing.stop();
+                stopContainerAndWait(id, existing);
+                containers.remove(id, existing);
+                buildingRoles.remove(id);
             }
 
             ContainerProperties properties = new ContainerProperties(topic);
@@ -104,6 +106,16 @@ public class ProjectionGenerationKafkaContainerManager {
             return;
         }
 
+        stopContainerAndWait(generationId, container);
+        containers.remove(generationId, container);
+        buildingRoles.remove(generationId);
+        log.info("Stopped projection Kafka container: generation={}", generationId);
+    }
+
+    private void stopContainerAndWait(
+            UUID generationId,
+            ConcurrentMessageListenerContainer<Object, Object> container
+    ) {
         CountDownLatch stopped = new CountDownLatch(1);
         container.stop(stopped::countDown);
         try {
@@ -116,10 +128,6 @@ public class ProjectionGenerationKafkaContainerManager {
             throw new IllegalStateException("Interrupted while stopping Kafka container for generation "
                     + generationId, exception);
         }
-
-        containers.remove(generationId, container);
-        buildingRoles.remove(generationId);
-        log.info("Stopped projection Kafka container: generation={}", generationId);
     }
 
     @PreDestroy
