@@ -16,7 +16,13 @@ public class ProjectionGenerationAbortService {
     private final ProjectionGenerationKafkaContainerManager containerManager;
     private final ProjectionGenerationService generationService;
 
-    public synchronized void abort(UUID generationId, String reason) {
+    public void abort(UUID generationId, String reason) {
+        synchronized (containerManager) {
+            abortLocked(generationId, reason);
+        }
+    }
+
+    private void abortLocked(UUID generationId, String reason) {
         ProjectionControlEntity control = controlRepository.findById(CONTROL_KEY)
                 .orElseThrow(() -> new IllegalStateException("Projection control row is not initialized"));
         UUID activeGenerationId = control.getActiveGenerationId();
