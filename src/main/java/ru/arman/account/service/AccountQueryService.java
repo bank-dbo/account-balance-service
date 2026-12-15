@@ -2,6 +2,7 @@ package ru.arman.account.service;
 
 import java.util.List;
 import java.util.UUID;
+import lombok.RequiredArgsConstructor;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -14,14 +15,10 @@ import ru.arman.account.repository.AccountBalanceRepository;
 import ru.arman.account.repository.AccountRepository;
 
 @Service
+@RequiredArgsConstructor
 public class AccountQueryService {
     private final AccountRepository accountRepository;
     private final AccountBalanceRepository balanceRepository;
-
-    public AccountQueryService(AccountRepository accountRepository, AccountBalanceRepository balanceRepository) {
-        this.accountRepository = accountRepository;
-        this.balanceRepository = balanceRepository;
-    }
 
     @Transactional(readOnly = true)
     public List<AccountResponse> findAccounts(UUID customerId) {
