@@ -128,3 +128,5 @@ databaseChangeLog:
       file: db/changelog/002-create-sync-tables.yaml
   - include:
       file: db/changelog/003-extend-account-sync-state.yaml
+  - include:
+      file: db/changelog/004-add-snapshot-expiration.yaml
