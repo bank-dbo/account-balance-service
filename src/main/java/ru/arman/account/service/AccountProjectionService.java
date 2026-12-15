@@ -9,33 +9,40 @@ import ru.arman.account.entity.AccountBalanceEntity;
 import ru.arman.account.entity.AccountEntity;
 import ru.arman.account.entity.ProcessedEventEntity;
 import ru.arman.account.entity.ProcessedEventEntity.ProcessedEventId;
+import ru.arman.account.entity.ProjectionControlEntity;
 import ru.arman.account.messaging.event.AccountBalanceSnapshotEvent;
 import ru.arman.account.messaging.event.AccountSnapshotEvent;
 import ru.arman.account.repository.AccountBalanceRepository;
 import ru.arman.account.repository.AccountRepository;
 import ru.arman.account.repository.ProcessedEventRepository;
+import ru.arman.account.repository.ProjectionControlRepository;
 
 @Service
 @RequiredArgsConstructor
 public class AccountProjectionService {
     private static final String SOURCE_SYSTEM = "ABS";
     private static final String CONSUMER_NAME = "account-projection";
+    private static final String CONTROL_KEY = "ACCOUNT_STATE";
 
     private final AccountRepository accountRepository;
     private final AccountBalanceRepository balanceRepository;
     private final ProcessedEventRepository processedEventRepository;
+    private final ProjectionControlRepository projectionControlRepository;
 
     @Transactional
     public void applyAccountSnapshot(AccountSnapshotEvent event) {
         validateAccountEvent(event);
-        if (isAlreadyProcessed(event.eventId())) {
+        UUID generationId = activeGenerationId();
+        if (isAlreadyProcessed(event.eventId(), generationId)) {
             return;
         }
 
-        AccountEntity account = accountRepository.findByIdForUpdate(event.accountId())
+        AccountEntity account = accountRepository.findByAccountIdAndGenerationIdForUpdate(
+                        event.accountId(), generationId)
                 .orElseGet(AccountEntity::new);
 
         if (account.getAccountId() == null || event.accountVersion() > account.getAccountVersion()) {
+            account.setGenerationId(generationId);
             account.setAccountId(event.accountId());
             account.setCustomerId(event.customerId());
             account.setAccountNumberMasked(event.accountNumberMasked());
@@ -49,24 +56,26 @@ public class AccountProjectionService {
             accountRepository.save(account);
         }
 
-        markProcessed(event.eventId());
+        markProcessed(event.eventId(), generationId);
     }
 
     @Transactional
     public void applyBalanceSnapshot(AccountBalanceSnapshotEvent event) {
         validateBalanceEvent(event);
-        if (isAlreadyProcessed(event.eventId())) {
+        UUID generationId = activeGenerationId();
+        if (isAlreadyProcessed(event.eventId(), generationId)) {
             return;
         }
 
-        accountRepository.findByIdForUpdate(event.accountId())
+        accountRepository.findByAccountIdAndGenerationIdForUpdate(event.accountId(), generationId)
                 .orElseThrow(() -> new IllegalStateException(
                         "Account projection is missing; balance event must be retried after account snapshot"));
 
-        AccountBalanceEntity balance = balanceRepository.findById(event.accountId())
+        AccountBalanceEntity balance = balanceRepository.findByGenerationIdAndAccountId(generationId, event.accountId())
                 .orElseGet(AccountBalanceEntity::new);
 
         if (balance.getAccountId() == null || event.balanceVersion() > balance.getBalanceVersion()) {
+            balance.setGenerationId(generationId);
             balance.setAccountId(event.accountId());
             balance.setCurrentBalance(event.currentBalance());
             balance.setAvailableBalance(event.availableBalance());
@@ -76,15 +85,26 @@ public class AccountProjectionService {
             balanceRepository.save(balance);
         }
 
-        markProcessed(event.eventId());
+        markProcessed(event.eventId(), generationId);
     }
 
-    private boolean isAlreadyProcessed(UUID eventId) {
-        return processedEventRepository.existsById(new ProcessedEventId(eventId, CONSUMER_NAME));
+    private UUID activeGenerationId() {
+        ProjectionControlEntity control = projectionControlRepository.findById(CONTROL_KEY)
+                .orElseThrow(() -> new IllegalStateException("Projection control record was not initialized"));
+        if (control.getActiveGenerationId() == null) {
+            throw new IllegalStateException("Active projection generation is not configured");
+        }
+        return control.getActiveGenerationId();
     }
 
-    private void markProcessed(UUID eventId) {
+    private boolean isAlreadyProcessed(UUID eventId, UUID generationId) {
+        return processedEventRepository.existsById(
+                new ProcessedEventId(generationId, eventId, CONSUMER_NAME));
+    }
+
+    private void markProcessed(UUID eventId, UUID generationId) {
         ProcessedEventEntity processedEvent = new ProcessedEventEntity();
+        processedEvent.setGenerationId(generationId);
         processedEvent.setEventId(eventId);
         processedEvent.setConsumerName(CONSUMER_NAME);
         processedEventRepository.save(processedEvent);
@@ -96,17 +116,18 @@ public class AccountProjectionService {
                 || !SOURCE_SYSTEM.equals(event.sourceSystem()) || isBlank(event.accountNumberMasked())
                 || event.accountNumberMasked().length() > 32 || isBlank(event.accountType())
                 || event.accountType().length() > 30 || isBlank(event.currency()) || event.currency().length() != 3
-                || isBlank(event.status()) || event.status().length() > 20 || event.accountVersion() < 0 || event.occurredAt() == null) {
+                || isBlank(event.status()) || event.status().length() > 20 || event.accountVersion() < 0
+                || event.occurredAt() == null) {
             throw new IllegalArgumentException("Invalid ABS account snapshot event");
         }
     }
 
     private void validateBalanceEvent(AccountBalanceSnapshotEvent event) {
         if (event == null || !"BALANCE_SNAPSHOT".equals(event.eventType()) || event.eventId() == null
-                || event.accountId() == null || !SOURCE_SYSTEM.equals(event.sourceSystem()) || event.balanceVersion() < 0
-                || event.occurredAt() == null || !isValidAmount(event.currentBalance())
-                || !isValidAmount(event.availableBalance()) || !isValidAmount(event.blockedAmount())
-                || event.blockedAmount().signum() < 0) {
+                || event.accountId() == null || !SOURCE_SYSTEM.equals(event.sourceSystem())
+                || event.balanceVersion() < 0 || event.occurredAt() == null
+                || !isValidAmount(event.currentBalance()) || !isValidAmount(event.availableBalance())
+                || !isValidAmount(event.blockedAmount()) || event.blockedAmount().signum() < 0) {
             throw new IllegalArgumentException("Invalid ABS account balance snapshot event");
         }
     }
