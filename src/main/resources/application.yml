@@ -48,6 +48,7 @@ app:
   kafka:
     topics:
       account-state-updates: ${ACCOUNT_STATE_UPDATES_TOPIC:account-state-updates}
+      account-state-updates-dlt: ${ACCOUNT_STATE_UPDATES_DLT_TOPIC:account-state-updates.DLT}
 
 management:
   endpoints:
