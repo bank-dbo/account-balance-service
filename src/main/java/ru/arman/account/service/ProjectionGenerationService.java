@@ -64,6 +64,9 @@ public class ProjectionGenerationService {
         ProjectionControlEntity control = lockControl();
         ProjectionGenerationEntity generation = requireBuildingGeneration(control, generationId);
 
+        if (SNAPSHOT_LOADING.equals(generation.getStatus())) {
+            return;
+        }
         if (!BUILDING.equals(generation.getStatus())) {
             throw new IllegalStateException(
                     "Cannot start snapshot loading from generation status " + generation.getStatus()
