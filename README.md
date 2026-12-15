@@ -89,17 +89,19 @@ Events are full snapshots, not deltas. A balance event never changes account met
 
 ## Projection generations
 
-The generation registry is the foundation for safe full projection rebuilds. It is introduced additively and is not yet used by the current REST or Kafka processing paths.
+Projection data is generation-scoped from the initial database schema:
 
 - `projection_generation` stores the lifecycle and snapshot metadata for each projection generation.
-- `projection_control` contains the single `ACCOUNT_STATE` control row with pointers to the active and building generations.
-- PostgreSQL constraints allow at most one active generation and at most one in-progress generation. An expired generation remains reserved until an explicit, safe abort/cleanup workflow is implemented.
-- The initial control row has no active generation because the existing account and balance tables have not yet been migrated to generation-scoped keys.
-- Existing `accounts`, `account_balances`, `processed_events`, and the current snapshot bootstrap remain unchanged in this stage.
+- `projection_control` contains the single `ACCOUNT_STATE` row with active and building generation pointers.
+- The initial schema seeds one active generation (`00000000-0000-0000-0000-000000000001`) and points `projection_control.active_generation_id` to it.
+- `accounts` and `account_balances` use the composite primary key `(generation_id, account_id)`; the balance row has a matching composite foreign key to its account.
+- `processed_events` includes `generation_id` in its primary key, so an event can be processed independently by different projection generations.
+- REST reads and the current Kafka/snapshot projection writer resolve the active generation through `projection_control`.
 
-Generation lifecycle statuses are `BUILDING`, `SNAPSHOT_LOADING`, `SNAPSHOT_EXPIRED`, `CATCHING_UP`, `READY_TO_ACTIVATE`, `ACTIVE`, `RETIRED`, and `FAILED`.
+The generation registry permits at most one active generation and at most one in-progress generation. Lifecycle statuses are `BUILDING`, `SNAPSHOT_LOADING`, `SNAPSHOT_EXPIRED`, `CATCHING_UP`, `READY_TO_ACTIVATE`, `ACTIVE`, `RETIRED`, and `FAILED`.
 
-This is intentionally only the registry/control-plane foundation. The next stage must add `generation_id` to account and balance rows, make processed-event idempotency generation-aware, migrate the existing projection into an initial generation, and update REST reads to resolve the active generation. Until those changes are complete, do not create or activate generations through application code.
+The current snapshot bootstrap writes into the seeded active generation. Building a separate staging generation, consuming Kafka independently for that generation, and atomically switching the active pointer are not implemented yet. Those steps are required before automatic replacement of a populated projection is enabled.
+
 
 ## Synchronization
 
@@ -153,7 +155,7 @@ The synchronization schema is extended for resumable snapshot bootstrap:
 - `account_sync_partition_state` stores one row per synchronization name, Kafka topic, and partition. It persists the ABS `next_offset_exclusive` watermark and whether that partition's consumer-group offset was initialized.
 - The partition table has a composite primary key and a foreign key to the parent synchronization state; deleting a parent state cascades to its partition rows.
 
-The existing single-partition fields in `account_sync_state` are retained for compatibility with the current event-progress model. The new partition table is the authoritative location for initial snapshot watermarks. The migration is additive and does not delete or rewrite existing synchronization records.
+The existing single-partition fields in `account_sync_state` are retained for compatibility with the current event-progress model. The new partition table is the authoritative location for initial snapshot watermarks. The initial schema defines the generation-aware projection tables before the service is deployed; there is no populated legacy projection to migrate.
 
 ## Initial scope
 
@@ -173,7 +175,7 @@ The password value is not committed to this repository. It must be supplied thro
 ## Current implementation status
 
 - Initial account and balance projection schema.
-- Additive projection-generation registry and control pointer schema, with JPA entities and repositories. Generation-aware account storage and runtime switching are not implemented yet.
+- Generation-scoped account, balance, and processed-event persistence; active-generation routing for REST reads and the current projection writer. Staging-generation bootstrap and atomic runtime switching remain future work.
 - Kafka processed-event and synchronization-state schema.
 - JPA projection entities and repositories.
 - Read-only customer-scoped REST endpoints backed by PostgreSQL.
