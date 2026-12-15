@@ -82,7 +82,10 @@ public class ProjectionGenerationAdminController {
                 || code == Status.Code.RESOURCE_EXHAUSTED;
     }
 
-    public record GenerationReadyResponse(UUID generationId, String status) {\n    }\n\n    public record ActivationResponse(
+    public record GenerationReadyResponse(UUID generationId, String status) {
+    }
+
+    public record ActivationResponse(
             UUID previousGenerationId,
             UUID activeGenerationId,
             Instant activatedAt
