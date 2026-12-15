@@ -99,7 +99,7 @@ Projection data is generation-scoped from the initial database schema:
 - `projection_generation_partition_progress` stores a per-generation, per-topic, per-partition exclusive progress position. Its initial value comes from the snapshot watermark; Kafka event handling advances it to the offset immediately after the successfully handled record.
 - Projection changes, the processed-event marker, and partition progress are committed in the same PostgreSQL transaction. Kafka acknowledges the record only after the listener method returns successfully.
 - Partition progress is a high-water mark, not by itself proof that every earlier record was applied: a record recovered to DLT can be followed by later successful records. Activation readiness must therefore also verify that no unresolved generation-relevant DLT failures exist.
-- REST reads and the primary Kafka consumer resolve the active generation through `projection_control`. Snapshot page writes and the dedicated building-generation consumer use the generation ID pinned to that build.
+- REST reads and the primary Kafka consumer resolve the active generation through `projection_control`. Snapshot page writes receive an explicit generation ID. The current static building listener resolves `building_generation_id` for each record; a later listener-lifecycle step will replace this with a container permanently bound to one generation.
 
 The generation registry permits at most one active generation and at most one in-progress generation. Lifecycle statuses are `BUILDING`, `SNAPSHOT_LOADING`, `SNAPSHOT_EXPIRED`, `CATCHING_UP`, `READY_TO_ACTIVATE`, `ACTIVE`, `RETIRED`, and `FAILED`.
 
@@ -158,7 +158,7 @@ The synchronization schema is extended for resumable snapshot bootstrap:
 - `account_sync_partition_state` stores one row per synchronization name, Kafka topic, and partition. It persists the ABS `next_offset_exclusive` watermark and whether that partition's consumer-group offset was initialized.
 - The partition table has a generation-scoped composite primary key and a foreign key to the parent synchronization state; deleting a parent state cascades to its partition rows.
 
-The existing single-partition fields in `account_sync_state` are retained for compatibility with the current event-progress model. The new partition table is the authoritative location for initial snapshot watermarks. The initial schema defines the generation-aware projection tables before the service is deployed; there is no populated legacy projection to migrate.
+The existing single-partition fields in `account_sync_state` are retained for compatibility but are not used as the authoritative per-partition Kafka progress. `account_sync_partition_state` is the authoritative location for initial snapshot watermarks, while `projection_generation_partition_progress` tracks runtime progress after Kafka consumption starts. The initial schema defines the generation-aware projection tables before the service is deployed; there is no populated legacy projection to migrate.
 
 ## Initial scope
 
