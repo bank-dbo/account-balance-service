@@ -10,9 +10,11 @@ import ru.arman.account.entity.AccountSyncPartitionStateEntity;
 import ru.arman.account.entity.AccountSyncStateEntity;
 import ru.arman.account.entity.ProjectionGenerationPartitionProgressEntity;
 import ru.arman.account.entity.ProjectionGenerationPartitionProgressId;
+import ru.arman.account.entity.ProjectionGenerationEntity;
 import ru.arman.account.repository.AccountSyncPartitionStateRepository;
 import ru.arman.account.repository.AccountSyncStateRepository;
 import ru.arman.account.repository.ProjectionGenerationPartitionProgressRepository;
+import ru.arman.account.repository.ProjectionGenerationRepository;
 
 @Service
 @RequiredArgsConstructor
@@ -23,6 +25,7 @@ public class AccountKafkaOffsetStatePersistenceService {
     private final AccountSyncStateRepository syncStateRepository;
     private final AccountSyncPartitionStateRepository partitionStateRepository;
     private final ProjectionGenerationPartitionProgressRepository progressRepository;
+    private final ProjectionGenerationRepository generationRepository;
 
     @Transactional
     public void markOffsetsInitialized(UUID generationId) {
@@ -63,8 +66,14 @@ public class AccountKafkaOffsetStatePersistenceService {
         if (!"OFFSETS_INITIALIZING".equals(syncState.getStatus())) {
             throw new IllegalStateException("Account sync state is not awaiting Kafka offset initialization");
         }
+        Instant completedAt = Instant.now();
         syncState.setStatus(COMPLETED);
-        syncState.setCompletedAt(Instant.now());
+        syncState.setCompletedAt(completedAt);
         syncStateRepository.save(syncState);
+
+        ProjectionGenerationEntity generation = generationRepository.findById(generationId)
+                .orElseThrow(() -> new IllegalStateException("Projection generation was not found: " + generationId));
+        generation.setCompletedAt(completedAt);
+        generationRepository.save(generation);
     }
 }
