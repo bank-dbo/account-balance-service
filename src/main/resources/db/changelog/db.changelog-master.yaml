@@ -113,7 +113,7 @@ databaseChangeLog:
               - column:
                   name: generation_id
                   type: UUID
-                  defaultValue: 00000000-0000-0000-0000-000000000001
+                  defaultValue: '00000000-0000-0000-0000-000000000001'
                   constraints:
                     nullable: false
               - column:
@@ -185,7 +185,7 @@ databaseChangeLog:
               - column:
                   name: generation_id
                   type: UUID
-                  defaultValue: 00000000-0000-0000-0000-000000000001
+                  defaultValue: '00000000-0000-0000-0000-000000000001'
                   constraints:
                     nullable: false
               - column:
