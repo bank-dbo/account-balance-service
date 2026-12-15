@@ -11,6 +11,7 @@ import ru.arman.account.entity.ProjectionControlEntity;
 import ru.arman.account.messaging.consumer.ProjectionGenerationKafkaContainerManager;
 import ru.arman.account.repository.AccountSyncStateRepository;
 import ru.arman.account.repository.ProjectionControlRepository;
+import ru.arman.account.repository.ProjectionGenerationRepository;
 
 @Component
 @RequiredArgsConstructor
@@ -28,6 +29,7 @@ public class AccountSyncBootstrapCoordinator implements ApplicationRunner {
     private final AccountSnapshotPageService snapshotPageService;
     private final AccountKafkaOffsetInitializationService offsetInitializationService;
     private final ProjectionGenerationService generationService;
+    private final ProjectionGenerationRepository generationRepository;
     private final ProjectionGenerationKafkaContainerManager containerManager;
 
     @Override
@@ -81,10 +83,22 @@ public class AccountSyncBootstrapCoordinator implements ApplicationRunner {
             return;
         }
 
-        generationService.markCatchingUp(buildingGenerationId);
+        String generationStatus = generationRepository.findById(buildingGenerationId)
+                .map(generation -> generation.getStatus())
+                .orElseThrow(() -> new IllegalStateException(
+                        "Projection generation was not found: " + buildingGenerationId));
+        if ("SNAPSHOT_LOADING".equals(generationStatus)) {
+            generationService.markCatchingUp(buildingGenerationId);
+            generationStatus = "CATCHING_UP";
+        } else if (!"CATCHING_UP".equals(generationStatus)
+                && !"READY_TO_ACTIVATE".equals(generationStatus)) {
+            throw new IllegalStateException("Cannot start building Kafka container for generation status "
+                    + generationStatus);
+        }
+
         containerManager.start(buildingGenerationId, true);
-        log.info("Building generation '{}' is catching up using consumer group '{}'",
-                buildingGenerationId, buildingGroupId);
+        log.info("Building generation '{}' is running with status '{}' and consumer group '{}'",
+                buildingGenerationId, generationStatus, buildingGroupId);
     }
 
     private void bootstrapGeneration(UUID generationId, String targetConsumerGroupId) {
