@@ -5,6 +5,7 @@ import java.time.Instant;
 import java.util.UUID;
 
 public record AccountBalanceSnapshotEvent(
+        String eventType,
         UUID eventId,
         String sourceSystem,
         UUID accountId,
