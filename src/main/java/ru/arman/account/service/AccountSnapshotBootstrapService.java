@@ -73,6 +73,7 @@ public class AccountSnapshotBootstrapService {
             snapshot = absStub.withDeadlineAfter(15, TimeUnit.SECONDS)
                     .beginAccountSnapshot(BeginAccountSnapshotRequest.newBuilder()
                             .setScope(snapshotScope)
+                            .setRequestId(generationId.toString())
                             .build());
         } catch (StatusRuntimeException exception) {
             throw new IllegalStateException(
