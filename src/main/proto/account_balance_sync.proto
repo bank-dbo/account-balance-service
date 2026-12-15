@@ -24,7 +24,10 @@ service AccountBalanceSyncService {
   rpc GetAccountSnapshotPage(GetAccountSnapshotPageRequest)
       returns (GetAccountSnapshotPageResponse);
 
-  // Creates a cutover barrier for the supplied topic partitions. ABS must be
+  // Creates a cutover barrier for the supplied topic partitions. ABS must
+  // durably publish one CUTOVER_BARRIER record to every requested partition
+  // before returning. In each partition, the barrier must be ordered after all
+  // records before the cut and before all records after the cut. ABS must be
   // idempotent: repeating the same cutover_request_id returns the same barrier.
   rpc CreateCutoverBarrier(CreateCutoverBarrierRequest)
       returns (CreateCutoverBarrierResponse);
@@ -82,6 +85,7 @@ message CreateCutoverBarrierRequest {
   // DBO-generated idempotency key persisted before this RPC is called.
   string cutover_request_id = 2;
   string kafka_topic = 3;
+  // Exact partition set from the snapshot descriptor; ABS must reject a mismatch.
   repeated int32 expected_partitions = 4;
 }
 
@@ -90,6 +94,7 @@ message CreateCutoverBarrierResponse {
   string cutover_request_id = 2;
   string barrier_id = 3;
   string kafka_topic = 4;
+  // Must exactly match expected_partitions.
   repeated int32 partitions = 5;
 }
 
