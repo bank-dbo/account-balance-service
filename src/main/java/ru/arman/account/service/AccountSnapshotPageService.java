@@ -1,5 +1,6 @@
 package ru.arman.account.service;
 
+import io.grpc.Status;
 import io.grpc.StatusRuntimeException;
 import java.time.Instant;
 import java.util.concurrent.TimeUnit;
@@ -23,6 +24,7 @@ public class AccountSnapshotPageService {
     private final AccountBalanceSyncServiceGrpc.AccountBalanceSyncServiceBlockingStub absStub;
     private final AccountSyncStateRepository syncStateRepository;
     private final AccountSnapshotPagePersistenceService pagePersistenceService;
+    private final AccountSnapshotExpirationService expirationService;
 
     @Value("${app.abs.grpc.snapshot-page-size:500}")
     private int pageSize;
@@ -41,7 +43,10 @@ public class AccountSnapshotPageService {
             return false;
         }
         if (syncState.getSnapshotExpiresAt() == null || !syncState.getSnapshotExpiresAt().isAfter(Instant.now())) {
-            throw new IllegalStateException("ABS account snapshot token has expired; a new snapshot is required");
+            expirationService.markExpired(syncState.getSnapshotId(),
+                    "ABS snapshot token expired at " + syncState.getSnapshotExpiresAt());
+            throw new IllegalStateException("ABS account snapshot token expired. Bootstrap was marked SNAPSHOT_EXPIRED; "
+                    + "a staged projection rebuild is required before starting a replacement snapshot");
         }
         if (pageSize < 1 || pageSize > 5_000) {
             throw new IllegalStateException("Configured ABS snapshot page size must be between 1 and 5000");
@@ -56,6 +61,13 @@ public class AccountSnapshotPageService {
                             .setPageSize(pageSize)
                             .build());
         } catch (StatusRuntimeException exception) {
+            if (exception.getStatus().getCode() == Status.Code.FAILED_PRECONDITION) {
+                expirationService.markExpired(syncState.getSnapshotId(),
+                        "ABS rejected the snapshot token: " + exception.getStatus());
+                throw new IllegalStateException("ABS rejected the snapshot token as expired or invalid. "
+                        + "Bootstrap was marked SNAPSHOT_EXPIRED; a staged projection rebuild is required "
+                        + "before starting a replacement snapshot", exception);
+            }
             throw new IllegalStateException("Failed to load account snapshot page from ABS: "
                     + exception.getStatus(), exception);
         }
