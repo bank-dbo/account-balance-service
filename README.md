@@ -100,7 +100,7 @@ Projection data is generation-scoped from the initial database schema:
 
 The generation registry permits at most one active generation and at most one in-progress generation. Lifecycle statuses are `BUILDING`, `SNAPSHOT_LOADING`, `SNAPSHOT_EXPIRED`, `CATCHING_UP`, `READY_TO_ACTIVATE`, `ACTIVE`, `RETIRED`, and `FAILED`.
 
-The current snapshot bootstrap writes into the seeded active generation. Building a separate staging generation, consuming Kafka independently for that generation, and atomically switching the active pointer are not implemented yet. Those steps are required before automatic replacement of a populated projection is enabled.
+The initial snapshot bootstrap writes into the seeded active generation. A rebuild uses a separate building generation and a dedicated Kafka consumer group (`account-balance-service-building` by default), so active and building projections receive the same source events independently. REST reads continue to use only the active generation. The building generation remains isolated until an explicit, safe activation protocol is implemented.
 
 
 ## Synchronization
@@ -123,7 +123,7 @@ A suitable ABS-side implementation is to coordinate the database snapshot with i
 
 ### DBO bootstrap sequence
 
-The initial bootstrap runs automatically during application startup, before the Kafka listener starts. The listener is configured with `autoStartup = false`; `AccountSyncBootstrapCoordinator` runs the full lifecycle through `BeginAccountSnapshot`, page loading, Kafka offset initialization, and only then starts the listener through `KafkaListenerEndpointRegistry`. If ABS or Kafka is temporarily unavailable, the application remains up but the listener stays stopped; the bootstrap can be retried on the next application restart. This prevents the listener from advancing consumer-group offsets while the initial snapshot is being installed.
+The bootstrap runs automatically during application startup. Both Kafka listeners use `autoStartup = false`. For the initial generation, the coordinator loads the snapshot, initializes the active consumer group's offsets from ABS watermarks, and starts the active listener. When a building generation exists, the coordinator first resumes the already-completed active generation and starts its listener, then loads the building snapshot, initializes offsets for the separate building consumer group, marks the generation `CATCHING_UP`, and starts its listener. If ABS or Kafka is temporarily unavailable, the relevant listener remains stopped and bootstrap can be resumed on restart.
 
 The sequence is:
 
@@ -136,7 +136,7 @@ The sequence is:
 
 On subsequent application restarts, if bootstrap is `COMPLETED`, do not reset offsets. Start the listener and let Kafka resume from the group's committed offsets. If the process crashes during bootstrap, resume the same snapshot while its token is valid. If the token expires while pages are loading, mark the synchronization `SNAPSHOT_EXPIRED`, preserve the partial projection and all synchronization metadata, and keep the listener stopped. Do not request a replacement snapshot over the partially populated live tables. A replacement requires loading into a staging projection generation and switching the active generation atomically. Never start the listener against a partially installed initial snapshot.
 
-The synchronization schema includes snapshot identity/token fields, creation and expiration timestamps, plus `account_sync_partition_state` with one watermark row per sync name, topic, and partition. The page cursor and snapshot token use text-sized columns to support opaque ABS tokens. Snapshot descriptor acquisition, page loading, and Kafka offset initialization are wired into the application startup lifecycle. Expired tokens are persisted as `SNAPSHOT_EXPIRED`; automatic replacement is intentionally blocked until a staging projection rebuild is implemented.
+The synchronization schema is generation-scoped: `account_sync_state` uses `(sync_name, generation_id)` as its primary key, and `account_sync_partition_state` uses `(sync_name, generation_id, topic, partition_id)`. Each generation therefore retains its own snapshot identity, token, cursor, and partition watermarks. Expired tokens are persisted as `SNAPSHOT_EXPIRED`; a replacement is loaded into a new building generation rather than overwriting a partially loaded generation.
 
 This first bootstrap is intended for an empty projection. Replacing a populated projection is a different operation: a paginated snapshot cannot simply upsert records because accounts removed from ABS would remain locally. A future rebuild/re-sync must load into staging tables or a new projection generation and atomically switch the active generation; do not delete live projection rows at the beginning of a long-running snapshot.
 
@@ -153,7 +153,7 @@ The synchronization schema is extended for resumable snapshot bootstrap:
 
 - `account_sync_state` stores the lifecycle status, snapshot ID/token, page cursor, and lifecycle timestamps. The cursor and snapshot token are text-sized because ABS returns opaque tokens whose length is not controlled by DBO.
 - `account_sync_partition_state` stores one row per synchronization name, Kafka topic, and partition. It persists the ABS `next_offset_exclusive` watermark and whether that partition's consumer-group offset was initialized.
-- The partition table has a composite primary key and a foreign key to the parent synchronization state; deleting a parent state cascades to its partition rows.
+- The partition table has a generation-scoped composite primary key and a foreign key to the parent synchronization state; deleting a parent state cascades to its partition rows.
 
 The existing single-partition fields in `account_sync_state` are retained for compatibility with the current event-progress model. The new partition table is the authoritative location for initial snapshot watermarks. The initial schema defines the generation-aware projection tables before the service is deployed; there is no populated legacy projection to migrate.
 
@@ -175,7 +175,7 @@ The password value is not committed to this repository. It must be supplied thro
 ## Current implementation status
 
 - Initial account and balance projection schema.
-- Generation-scoped account, balance, and processed-event persistence; active-generation routing for REST reads and the current projection writer. Staging-generation bootstrap and atomic runtime switching remain future work.
+- Generation-scoped account, balance, processed-event, and synchronization-state persistence; active-generation routing for REST reads and independent building-generation event processing.
 - Kafka processed-event and synchronization-state schema.
 - JPA projection entities and repositories.
 - Read-only customer-scoped REST endpoints backed by PostgreSQL.
@@ -185,6 +185,7 @@ The password value is not committed to this repository. It must be supplied thro
 - `AccountSnapshotBootstrapService` can call `BeginAccountSnapshot`, validate the descriptor and partition watermarks, and persist the snapshot token, expiry, topic, and watermarks in one database transaction. An existing synchronization record is reused on restart.
 - `AccountSnapshotPageService` loads immutable ABS snapshot pages using the persisted cursor. Account and balance projection updates plus cursor advancement are atomic per page. Deterministic event IDs make replay of a page safe after a crash. The final page moves the sync state to `OFFSETS_INITIALIZING`.
 - `AccountKafkaOffsetInitializationService` verifies that the Kafka consumer group has no active members and that ABS watermarks cover exactly the current topic partitions. It then sets every group offset to the corresponding `next_offset_exclusive` and persists completion only after Kafka confirms the update.
-- `AccountSyncBootstrapCoordinator` orchestrates the complete startup lifecycle: begin or resume the snapshot, load remaining pages, initialize Kafka offsets, and start the listener only after the state becomes `COMPLETED`. A bootstrap exception is logged and leaves the listener stopped without failing application startup.
+- `AccountSyncBootstrapCoordinator` orchestrates active and building generation bootstrap. The building generation gets a dedicated consumer group and starts in `CATCHING_UP` only after snapshot pages and watermark-based offsets are installed.
+- `ProjectionCatchUpMonitor` periodically compares the building group's committed offsets with Kafka's observed end offsets and reports per-partition lag. Reaching zero observed lag is informational only; it is not an activation guarantee.
 
 `AccountSnapshotPageService.loadAllPages()` resumes from the persisted cursor and applies each page atomically. The complete initial bootstrap is invoked automatically during startup. If ABS/Kafka is unavailable, the bootstrap logs the failure and leaves the listener stopped. If ABS reports an expired/invalid snapshot token (gRPC `FAILED_PRECONDITION`) or the locally stored expiry has passed, the sync state is marked `SNAPSHOT_EXPIRED`; the partial projection and snapshot metadata are preserved, and a replacement snapshot is not started until a staging projection rebuild exists. gRPC fallback for missing accounts and reconciliation remain future work.
