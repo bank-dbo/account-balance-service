@@ -2,6 +2,7 @@ package ru.arman.account.service;
 
 import java.time.Instant;
 import java.util.List;
+import java.util.UUID;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -20,9 +21,10 @@ public class AccountKafkaOffsetStatePersistenceService {
     private final AccountSyncPartitionStateRepository partitionStateRepository;
 
     @Transactional
-    public void markOffsetsInitialized() {
+    public void markOffsetsInitialized(UUID generationId) {
         List<AccountSyncPartitionStateEntity> partitions = partitionStateRepository.findAll().stream()
-                .filter(partition -> SYNC_NAME.equals(partition.getId().getSyncName()))
+                .filter(partition -> SYNC_NAME.equals(partition.getId().getSyncName())
+                        && generationId.equals(partition.getId().getGenerationId()))
                 .toList();
         if (partitions.isEmpty()) {
             throw new IllegalStateException("No Kafka partition offsets were initialized");
@@ -31,7 +33,7 @@ public class AccountKafkaOffsetStatePersistenceService {
         partitions.forEach(partition -> partition.setOffsetInitialized(true));
         partitionStateRepository.saveAll(partitions);
 
-        AccountSyncStateEntity syncState = syncStateRepository.findById(SYNC_NAME)
+        AccountSyncStateEntity syncState = syncStateRepository.findBySyncNameAndGenerationId(SYNC_NAME, generationId)
                 .orElseThrow(() -> new IllegalStateException("Account sync state was not found"));
         if (!"OFFSETS_INITIALIZING".equals(syncState.getStatus())) {
             throw new IllegalStateException("Account sync state is not awaiting Kafka offset initialization");
