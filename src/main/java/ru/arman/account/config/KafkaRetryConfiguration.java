@@ -17,6 +17,7 @@ import org.springframework.kafka.core.KafkaTemplate;
 import org.springframework.kafka.core.ProducerFactory;
 import org.springframework.kafka.listener.DefaultErrorHandler;
 import org.springframework.kafka.listener.DeadLetterPublishingRecoverer;
+import ru.arman.account.service.ProjectionDltFailureService;
 import org.springframework.kafka.support.serializer.DelegatingByTypeSerializer;
 import org.springframework.kafka.support.serializer.JsonSerializer;
 import org.springframework.util.backoff.FixedBackOff;
@@ -58,7 +59,8 @@ public class KafkaRetryConfiguration {
     @Bean
     public DefaultErrorHandler kafkaErrorHandler(
             KafkaTemplate<String, Object> dltKafkaTemplate,
-            @Value("${app.kafka.topics.account-state-updates-dlt:account-state-updates.DLT}") String dltTopic
+            @Value("${app.kafka.topics.account-state-updates-dlt:account-state-updates.DLT}") String dltTopic,
+            ProjectionDltFailureService dltFailureService
     ) {
         DeadLetterPublishingRecoverer recoverer = new DeadLetterPublishingRecoverer(
                 dltKafkaTemplate,
@@ -66,7 +68,13 @@ public class KafkaRetryConfiguration {
                         new TopicPartition(dltTopic, record.partition())
         );
 
-        DefaultErrorHandler errorHandler = new DefaultErrorHandler(recoverer, new FixedBackOff(1_000L, 3L));
+        DefaultErrorHandler errorHandler = new DefaultErrorHandler(
+                (record, exception) -> {
+                    dltFailureService.recordFailure(record, exception);
+                    recoverer.accept(record, exception);
+                },
+                new FixedBackOff(1_000L, 3L)
+        );
         errorHandler.addNotRetryableExceptions(IllegalArgumentException.class);
 
         return errorHandler;
