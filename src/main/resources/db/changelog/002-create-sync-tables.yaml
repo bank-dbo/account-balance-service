@@ -7,6 +7,12 @@ databaseChangeLog:
             tableName: processed_events
             columns:
               - column:
+                  name: generation_id
+                  type: UUID
+                  defaultValue: 00000000-0000-0000-0000-000000000001
+                  constraints:
+                    nullable: false
+              - column:
                   name: event_id
                   type: UUID
                   constraints:
@@ -24,7 +30,7 @@ databaseChangeLog:
                     nullable: false
         - addPrimaryKey:
             tableName: processed_events
-            columnNames: event_id, consumer_name
+            columnNames: generation_id, event_id, consumer_name
             constraintName: pk_processed_events
         - createTable:
             tableName: account_sync_state
