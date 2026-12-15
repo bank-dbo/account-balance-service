@@ -22,6 +22,9 @@ public class AccountSyncBootstrapCoordinator implements ApplicationRunner {
     private static final String SNAPSHOT_LOADING_STATUS = "SNAPSHOT_LOADING";
     private static final String OFFSETS_INITIALIZING_STATUS = "OFFSETS_INITIALIZING";
     private static final String CONTROL_KEY = "ACCOUNT_STATE";
+    private static final String SNAPSHOT_EXPIRED_STATUS = "SNAPSHOT_EXPIRED";
+    private static final UUID INITIAL_GENERATION_ID =
+            UUID.fromString("00000000-0000-0000-0000-000000000001");
 
     private final AccountSyncStateRepository syncStateRepository;
     private final ProjectionControlRepository projectionControlRepository;
@@ -66,12 +69,15 @@ public class AccountSyncBootstrapCoordinator implements ApplicationRunner {
         }
 
         AccountSyncStateEntity activeState = syncState(activeGenerationId);
-        if (!COMPLETED_STATUS.equals(activeState.getStatus())) {
+        boolean replacingExpiredInitialSnapshot = isExpiredInitialSnapshot(activeGenerationId, activeState);
+        if (!COMPLETED_STATUS.equals(activeState.getStatus()) && !replacingExpiredInitialSnapshot) {
             throw new IllegalStateException("Active projection generation is not fully synchronized; "
-                    + "cannot build another generation safely");
+                    + "only an expired initial snapshot can be replaced while active data is unavailable");
         }
 
-        containerManager.start(activeGenerationId, false);
+        if (COMPLETED_STATUS.equals(activeState.getStatus())) {
+            containerManager.start(activeGenerationId, false);
+        }
 
         startBuildingGeneration(buildingGenerationId);
     }
@@ -91,10 +97,13 @@ public class AccountSyncBootstrapCoordinator implements ApplicationRunner {
         }
 
         AccountSyncStateEntity activeState = syncState(activeGenerationId);
-        if (!COMPLETED_STATUS.equals(activeState.getStatus())) {
+        boolean replacingExpiredInitialSnapshot = isExpiredInitialSnapshot(activeGenerationId, activeState);
+        if (!COMPLETED_STATUS.equals(activeState.getStatus()) && !replacingExpiredInitialSnapshot) {
             throw new IllegalStateException("Active projection generation is not fully synchronized");
         }
-        containerManager.start(activeGenerationId, false);
+        if (COMPLETED_STATUS.equals(activeState.getStatus())) {
+            containerManager.start(activeGenerationId, false);
+        }
 
         String buildingGroupId = containerManager.consumerGroupId(buildingGenerationId);
         bootstrapGeneration(buildingGenerationId, buildingGroupId);
@@ -151,6 +160,11 @@ public class AccountSyncBootstrapCoordinator implements ApplicationRunner {
             log.warn("Snapshot bootstrap status is '{}' for generation '{}'.",
                     syncState.getStatus(), generationId);
         }
+    }
+
+    private boolean isExpiredInitialSnapshot(UUID generationId, AccountSyncStateEntity state) {
+        return INITIAL_GENERATION_ID.equals(generationId)
+                && SNAPSHOT_EXPIRED_STATUS.equals(state.getStatus());
     }
 
     private AccountSyncStateEntity syncState(UUID generationId) {
