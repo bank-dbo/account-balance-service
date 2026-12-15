@@ -201,3 +201,18 @@ The password value is not committed to this repository. It must be supplied thro
 - `ProjectionReadinessService` and `ProjectionGenerationService.markReadyToActivate()` enforce the fail-closed transition from `CATCHING_UP` to `READY_TO_ACTIVATE`. `ProjectionCutoverBarrierService` pre-registers the expected request identity, records actual per-partition acknowledgments, and confirms the ABS response. Readiness requires the request to be `REGISTERED`, all partition barriers to match, progress to pass every barrier, and no unresolved DLT failures.
 
 `AccountSnapshotPageService.loadAllPages()` resumes from the persisted cursor and applies each page atomically. The complete initial bootstrap is invoked automatically during startup. If ABS/Kafka is unavailable, the bootstrap logs the failure and leaves the listener stopped. If ABS reports an expired/invalid snapshot token (gRPC `FAILED_PRECONDITION`) or the locally stored expiry has passed, the sync state is marked `SNAPSHOT_EXPIRED`; the partial projection and snapshot metadata are preserved, and a replacement snapshot is not started until a staging projection rebuild exists. gRPC fallback for missing accounts and reconciliation remain future work.
+
+### Projection generation activation
+
+The controlled activation sequence is:
+
+1. Request and register the ABS cutover barrier using `POST /internal/api/v1/projection-generations/{generationId}/cutover-barrier`.
+2. Wait until the building consumer has processed the barrier in every expected partition and all unresolved DLT failures for that generation have been resolved.
+3. Validate readiness using `POST /internal/api/v1/projection-generations/{generationId}/ready`. This changes `CATCHING_UP` to `READY_TO_ACTIVATE` only if the readiness checks pass.
+4. Activate using `POST /internal/api/v1/projection-generations/{generationId}/activate`.
+
+Activation stops both generation-bound Kafka containers before comparing their persisted per-partition progress. Listener shutdown drains in-flight record processing; Kafka continues retaining records while the containers are stopped. The building generation must not be behind the active generation in any partition. The final readiness check, progress comparison, generation status changes, and `projection_control` pointer swap run in one PostgreSQL transaction.
+
+After the database switch commits, the old generation becomes `RETIRED`, the new generation becomes `ACTIVE`, and the new active container is restarted with the same generation-specific consumer group and retained offsets. If the database transaction fails, the previous active and building containers are restored in their original roles. If the process fails after the database commit but before the new container starts, application startup restores the generation referenced by `projection_control`; the retired generation is not resumed.
+
+The active consumer also advances its persisted progress when it observes a `CUTOVER_BARRIER`. It does not register the barrier as a building-generation acknowledgment, but this keeps the final A/B position comparison based on the same Kafka stream positions.
