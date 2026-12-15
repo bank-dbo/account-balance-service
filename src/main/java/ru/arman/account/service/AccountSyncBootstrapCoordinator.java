@@ -19,11 +19,17 @@ public class AccountSyncBootstrapCoordinator implements ApplicationRunner {
     private static final String LISTENER_ID = "account-state-updates-listener";
 
     private final AccountSyncStateRepository syncStateRepository;
+    private final AccountKafkaOffsetInitializationService offsetInitializationService;
     private final KafkaListenerEndpointRegistry listenerRegistry;
 
     @Override
     public void run(ApplicationArguments args) {
         AccountSyncStateEntity syncState = syncStateRepository.findById(SYNC_NAME).orElse(null);
+
+        if (syncState != null && "OFFSETS_INITIALIZING".equals(syncState.getStatus())) {
+            offsetInitializationService.initializeOffsets();
+            syncState = syncStateRepository.findById(SYNC_NAME).orElseThrow();
+        }
 
         if (syncState == null) {
             log.warn(
