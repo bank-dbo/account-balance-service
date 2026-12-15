@@ -105,6 +105,9 @@ public class AccountSnapshotPagePersistenceService {
     }
 
     private UUID parseUuid(String value, String field) {
+        if (value == null || value.isBlank()) {
+            throw new IllegalArgumentException("ABS snapshot contains an empty " + field);
+        }
         try {
             return UUID.fromString(value);
         } catch (IllegalArgumentException exception) {
