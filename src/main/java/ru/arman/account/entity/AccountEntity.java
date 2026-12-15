@@ -6,7 +6,14 @@ import jakarta.persistence.Id;
 import jakarta.persistence.Table;
 import java.time.Instant;
 import java.util.UUID;
+import lombok.Getter;
+import lombok.NoArgsConstructor;
+import lombok.Setter;
+import lombok.AccessLevel;
 
+@Getter
+@Setter
+@NoArgsConstructor(access = AccessLevel.PROTECTED)
 @Entity
 @Table(name = "accounts")
 public class AccountEntity {
@@ -35,19 +42,4 @@ public class AccountEntity {
     private Instant createdAt;
     @Column(name = "updated_at", nullable = false, insertable = false, updatable = false)
     private Instant updatedAt;
-
-    protected AccountEntity() {}
-
-    public UUID getAccountId() { return accountId; }
-    public UUID getCustomerId() { return customerId; }
-    public String getAccountNumberMasked() { return accountNumberMasked; }
-    public String getAccountType() { return accountType; }
-    public String getCurrency() { return currency; }
-    public String getStatus() { return status; }
-    public Instant getOpenedAt() { return openedAt; }
-    public Instant getClosedAt() { return closedAt; }
-    public long getAccountVersion() { return accountVersion; }
-    public Instant getAbsUpdatedAt() { return absUpdatedAt; }
-    public Instant getCreatedAt() { return createdAt; }
-    public Instant getUpdatedAt() { return updatedAt; }
 }
