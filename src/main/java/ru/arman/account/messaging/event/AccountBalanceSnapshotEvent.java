@@ -14,4 +14,9 @@ public record AccountBalanceSnapshotEvent(
         BigDecimal blockedAmount,
         long balanceVersion,
         Instant occurredAt
-) {}
+) implements AccountStateEvent {
+    @Override
+    public long version() {
+        return balanceVersion;
+    }
+}
