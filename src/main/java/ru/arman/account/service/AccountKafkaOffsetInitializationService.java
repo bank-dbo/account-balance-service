@@ -38,7 +38,7 @@ public class AccountKafkaOffsetInitializationService {
     private String consumerGroupId;
 
     public void initializeOffsets(UUID generationId) {
-        initializeOffsets(generationId, targetConsumerGroupId);
+        initializeOffsets(generationId, consumerGroupId);
     }
 
     public void initializeOffsets(UUID generationId, String targetConsumerGroupId) {
