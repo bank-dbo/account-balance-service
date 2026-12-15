@@ -59,6 +59,12 @@ public class AccountSyncBootstrapCoordinator implements ApplicationRunner {
 
         if (buildingGenerationId == null) {
             bootstrapGeneration(activeGenerationId, null);
+            AccountSyncStateEntity activeState = syncState(activeGenerationId);
+            if (!COMPLETED_STATUS.equals(activeState.getStatus())) {
+                log.warn("Active generation '{}' has sync status '{}'; Kafka listener remains stopped",
+                        activeGenerationId, activeState.getStatus());
+                return;
+            }
             startListener(ACTIVE_LISTENER_ID);
             return;
         }
