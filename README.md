@@ -216,3 +216,24 @@ Activation stops both generation-bound Kafka containers before comparing their p
 After the database switch commits, the old generation becomes `RETIRED`, the new generation becomes `ACTIVE`, and the new active container is restarted with the same generation-specific consumer group and retained offsets. If the database transaction fails, the previous active and building containers are restored in their original roles. If the process fails after the database commit but before the new container starts, application startup restores the generation referenced by `projection_control`; the retired generation is not resumed.
 
 The active consumer also advances its persisted progress when it observes a `CUTOVER_BARRIER`. It does not register the barrier as a building-generation acknowledgment, but this keeps the final A/B position comparison based on the same Kafka stream positions. This orchestration currently assumes a single running `account-balance-service` instance owns both generation containers. Before deploying multiple service replicas, container ownership and activation must be coordinated with a distributed lease or a single active consumer owner; a local in-memory container manager cannot pause consumers running in other replicas.
+
+#### Crash recovery during activation
+
+No separate "activation in progress" flag is required for the database cutover: the status changes and the `projection_control` pointer update are committed in the same PostgreSQL transaction. On restart, that committed control row determines which generation is authoritative.
+
+| Failure point | Durable database state | Startup recovery |
+|---|---|---|
+| Before either container is stopped | A is `ACTIVE`, B is `READY_TO_ACTIVATE` | Start A and restore B as a building consumer |
+| After A stopped, before B stopped | A is still `ACTIVE`, B is still `READY_TO_ACTIVATE` | Start both containers again in their original roles |
+| After both stopped, before the activation transaction commits | A is still `ACTIVE`, B is still `READY_TO_ACTIVATE` | Start A and restore B as a building consumer |
+| During the PostgreSQL transaction, before commit | Transaction rolls back; A remains active | Start A and restore B as a building consumer |
+| After PostgreSQL commit, before B's container starts | B is `ACTIVE`, A is `RETIRED`, the building pointer is empty | Start B only; never restart A |
+| After B starts | B is `ACTIVE`, A is `RETIRED` | Recreate B's container using its existing consumer-group offsets |
+
+The application startup coordinator reads `projection_control` and the generation-scoped synchronization state. A completed snapshot is reused; it is not requested again. An unfinished building snapshot resumes from its persisted cursor. An expired snapshot remains stopped and requires a new staged generation rather than overwriting the active projection.
+
+For a Kafka record, the projection update, `processed_events` entry, and next-offset progress are committed in one PostgreSQL transaction. The listener acknowledges the record only after the handler returns. If the process crashes after the database commit but before Kafka commits the consumer offset, Kafka can redeliver the record: the generation-scoped `processed_events` key makes the projection update idempotent, while progress is advanced again to the record's next offset. This is at-least-once delivery with transactional database idempotency, not a distributed transaction between Kafka and PostgreSQL.
+
+Container shutdown now waits for Spring Kafka's stop callback, with a configurable timeout (`app.kafka.consumer.stop-timeout`, default `30s`). A timeout aborts activation before the database pointer is switched. Activation requests are serialized within one application instance.
+
+This recovery protocol still assumes a single service instance owns the generation containers. It does not coordinate containers across multiple replicas.
