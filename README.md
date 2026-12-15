@@ -96,6 +96,9 @@ Projection data is generation-scoped from the initial database schema:
 - The initial schema seeds one active generation (`00000000-0000-0000-0000-000000000001`) and points `projection_control.active_generation_id` to it.
 - `accounts` and `account_balances` use the composite primary key `(generation_id, account_id)`; the balance row has a matching composite foreign key to its account.
 - `processed_events` includes `generation_id` in its primary key, so an event can be processed independently by different projection generations.
+- `projection_generation_partition_progress` stores a per-generation, per-topic, per-partition exclusive progress position. Its initial value comes from the snapshot watermark; Kafka event handling advances it to the offset immediately after the successfully handled record.
+- Projection changes, the processed-event marker, and partition progress are committed in the same PostgreSQL transaction. Kafka acknowledges the record only after the listener method returns successfully.
+- Partition progress is a high-water mark, not by itself proof that every earlier record was applied: a record recovered to DLT can be followed by later successful records. Activation readiness must therefore also verify that no unresolved generation-relevant DLT failures exist.
 - REST reads and the primary Kafka consumer resolve the active generation through `projection_control`. Snapshot page writes and the dedicated building-generation consumer use the generation ID pinned to that build.
 
 The generation registry permits at most one active generation and at most one in-progress generation. Lifecycle statuses are `BUILDING`, `SNAPSHOT_LOADING`, `SNAPSHOT_EXPIRED`, `CATCHING_UP`, `READY_TO_ACTIVATE`, `ACTIVE`, `RETIRED`, and `FAILED`.
@@ -175,7 +178,7 @@ The password value is not committed to this repository. It must be supplied thro
 ## Current implementation status
 
 - Initial account and balance projection schema.
-- Generation-scoped account, balance, processed-event, and synchronization-state persistence; active-generation routing for REST reads and independent building-generation event processing.
+- Generation-scoped account, balance, processed-event, synchronization-state, and Kafka partition-progress persistence; active-generation routing for REST reads and independent building-generation event processing.
 - Kafka processed-event and synchronization-state schema.
 - JPA projection entities and repositories.
 - Read-only customer-scoped REST endpoints backed by PostgreSQL.
