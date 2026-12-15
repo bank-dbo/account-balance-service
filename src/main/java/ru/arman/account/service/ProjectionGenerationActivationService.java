@@ -28,12 +28,12 @@ public class ProjectionGenerationActivationService {
             throw new IllegalStateException("Requested generation is not the current building generation");
         }
 
-        // Stopping the containers is synchronous: listener threads finish their in-flight record
-        // before stop() returns. Kafka retains new records while both groups are stopped.
-        containerManager.stop(activeGenerationId);
-        containerManager.stop(buildingGenerationId);
-
         try {
+            // stop() waits for listener shutdown; in-flight records finish before the database comparison.
+            // Kafka retains newly published records while both consumer groups are stopped.
+            containerManager.stop(activeGenerationId);
+            containerManager.stop(buildingGenerationId);
+
             ProjectionGenerationActivationPersistenceService.ActivationResult result =
                     persistenceService.activate(buildingGenerationId);
 
