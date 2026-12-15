@@ -53,9 +53,9 @@ databaseChangeLog:
         - sql:
             sql: ALTER TABLE projection_generation ADD CONSTRAINT chk_projection_generation_status CHECK (status IN ('BUILDING', 'SNAPSHOT_LOADING', 'SNAPSHOT_EXPIRED', 'CATCHING_UP', 'READY_TO_ACTIVATE', 'ACTIVE', 'RETIRED', 'FAILED'))
         - sql:
-            sql: CREATE UNIQUE INDEX uq_projection_generation_active ON projection_generation ((status)) WHERE status = 'ACTIVE'
+            sql: CREATE UNIQUE INDEX uq_projection_generation_active ON projection_generation ((1)) WHERE status = 'ACTIVE'
         - sql:
-            sql: CREATE UNIQUE INDEX uq_projection_generation_building ON projection_generation ((status)) WHERE status IN ('BUILDING', 'SNAPSHOT_LOADING', 'SNAPSHOT_EXPIRED', 'CATCHING_UP', 'READY_TO_ACTIVATE')
+            sql: CREATE UNIQUE INDEX uq_projection_generation_building ON projection_generation ((1)) WHERE status IN ('BUILDING', 'SNAPSHOT_LOADING', 'SNAPSHOT_EXPIRED', 'CATCHING_UP', 'READY_TO_ACTIVATE')
         - createTable:
             tableName: projection_control
             columns:
