@@ -1,0 +1,10 @@
+package ru.arman.account.repository;
+
+import java.util.Optional;
+import java.util.UUID;
+import org.springframework.data.jpa.repository.JpaRepository;
+import ru.arman.account.entity.AccountBalanceEntity;
+
+public interface AccountBalanceRepository extends JpaRepository<AccountBalanceEntity, UUID> {
+    Optional<AccountBalanceEntity> findByAccountId(UUID accountId);
+}
