@@ -77,6 +77,14 @@ The account snapshot should be published before the first balance snapshot for a
 - records processed event IDs in the same PostgreSQL transaction as the projection update;
 - serializes updates for an account using a PostgreSQL row lock.
 
+Kafka failure handling:
+- transient processing failures are retried three times after the initial attempt, with a one-second delay between attempts;
+- retries are blocking on the source partition, preserving the partition's event order while a failed record is retried;
+- invalid event contracts (`IllegalArgumentException`) and deserialization failures are not retried and are sent directly to the dead-letter topic;
+- the dead-letter topic defaults to `account-state-updates.DLT` and can be overridden with `ACCOUNT_STATE_UPDATES_DLT_TOPIC`;
+- the DLT producer preserves original bytes for deserialization failures and writes successfully deserialized JSON payloads as JSON;
+- the DLT topic must be provisioned with at least the same number of partitions as the source topic. DLT messages are retained for investigation and controlled replay; the service does not automatically consume them.
+
 Events are full snapshots, not deltas. A balance event never changes account metadata, and an account event never changes the balance.
 
 ## Synchronization
@@ -108,4 +116,4 @@ The password value is not committed to this repository. It must be supplied thro
 - Read-only customer-scoped REST endpoints backed by PostgreSQL.
 - Kafka consumer for ABS account and balance snapshots with version checks and transactional idempotency.
 
-The gRPC fallback for missing accounts, initial snapshot loading, reconciliation, and explicit retry/DLT policy remain future work.
+The gRPC fallback for missing accounts, initial snapshot loading, and reconciliation remain future work.
