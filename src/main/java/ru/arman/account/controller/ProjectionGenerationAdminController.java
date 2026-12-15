@@ -74,7 +74,14 @@ public class ProjectionGenerationAdminController {
                 || code == Status.Code.RESOURCE_EXHAUSTED;
     }
 
-    public record ActivationResponse(\n            UUID previousGenerationId,\n            UUID activeGenerationId,\n            Instant activatedAt\n    ) {\n    }\n\n    public record CutoverBarrierRequestResponse(
+    public record ActivationResponse(
+            UUID previousGenerationId,
+            UUID activeGenerationId,
+            Instant activatedAt
+    ) {
+    }
+
+    public record CutoverBarrierRequestResponse(
             UUID generationId,
             String snapshotId,
             String cutoverRequestId,
