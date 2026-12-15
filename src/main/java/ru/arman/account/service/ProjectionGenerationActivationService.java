@@ -5,8 +5,10 @@ import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
 import ru.arman.account.entity.ProjectionControlEntity;
+import ru.arman.account.entity.ProjectionGenerationEntity;
 import ru.arman.account.messaging.consumer.ProjectionGenerationKafkaContainerManager;
 import ru.arman.account.repository.ProjectionControlRepository;
+import ru.arman.account.repository.ProjectionGenerationRepository;
 
 @Service
 @RequiredArgsConstructor
@@ -15,6 +17,7 @@ public class ProjectionGenerationActivationService {
     private static final String CONTROL_KEY = "ACCOUNT_STATE";
 
     private final ProjectionControlRepository controlRepository;
+    private final ProjectionGenerationRepository generationRepository;
     private final ProjectionGenerationKafkaContainerManager containerManager;
     private final ProjectionGenerationActivationPersistenceService persistenceService;
 
@@ -24,6 +27,20 @@ public class ProjectionGenerationActivationService {
         UUID activeGenerationId = control.getActiveGenerationId();
         UUID currentBuildingGenerationId = control.getBuildingGenerationId();
 
+        if (buildingGenerationId == null && buildingGenerationId == currentBuildingGenerationId
+                && buildingGenerationId != null) {
+            throw new IllegalStateException("Invalid building generation state");
+        }
+        if (buildingGenerationId.equals(activeGenerationId) && currentBuildingGenerationId == null) {
+            ProjectionGenerationEntity active = generationRepository.findById(activeGenerationId)
+                    .orElseThrow(() -> new IllegalStateException("Active projection generation does not exist"));
+            if (!"ACTIVE".equals(active.getStatus())) {
+                throw new IllegalStateException("Projection control points to a generation that is not ACTIVE");
+            }
+            containerManager.start(activeGenerationId, false);
+            return new ProjectionGenerationActivationPersistenceService.ActivationResult(
+                    null, activeGenerationId, active.getActivatedAt());
+        }
         if (activeGenerationId == null || !buildingGenerationId.equals(currentBuildingGenerationId)) {
             throw new IllegalStateException("Requested generation is not the current building generation");
         }
