@@ -24,7 +24,7 @@ public class ProjectionGenerationBarrierRegistrationEntity {
     @Column(name = "cutover_request_id", nullable = false, length = 128)
     private String cutoverRequestId;
 
-    @Column(name = "barrier_id", nullable = false, length = 128)
+    @Column(name = "barrier_id", length = 128)
     private String barrierId;
 
     @Column(name = "registered_at", nullable = false, insertable = false, updatable = false)
