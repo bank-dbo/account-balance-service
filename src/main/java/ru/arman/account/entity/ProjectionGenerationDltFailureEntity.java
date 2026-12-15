@@ -34,7 +34,7 @@ public class ProjectionGenerationDltFailureEntity {
     @Column(name = "first_seen_at", nullable = false, insertable = false, updatable = false)
     private Instant firstSeenAt;
 
-    @Column(name = "last_seen_at", nullable = false, insertable = false)
+    @Column(name = "last_seen_at", nullable = false)
     private Instant lastSeenAt;
 
     @Column(name = "resolved_at")
