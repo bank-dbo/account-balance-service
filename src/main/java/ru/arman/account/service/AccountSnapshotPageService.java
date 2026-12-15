@@ -1,0 +1,66 @@
+package ru.arman.account.service;
+
+import io.grpc.StatusRuntimeException;
+import java.time.Instant;
+import java.util.concurrent.TimeUnit;
+import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.stereotype.Service;
+import ru.arman.account.entity.AccountSyncStateEntity;
+import ru.arman.account.grpc.v1.AccountBalanceSyncServiceGrpc;
+import ru.arman.account.grpc.v1.GetAccountSnapshotPageRequest;
+import ru.arman.account.grpc.v1.GetAccountSnapshotPageResponse;
+import ru.arman.account.repository.AccountSyncStateRepository;
+
+@Service
+@RequiredArgsConstructor
+@Slf4j
+public class AccountSnapshotPageService {
+    private static final String SYNC_NAME = "ACCOUNT_STATE";
+    private static final String SNAPSHOT_LOADING = "SNAPSHOT_LOADING";
+
+    private final AccountBalanceSyncServiceGrpc.AccountBalanceSyncServiceBlockingStub absStub;
+    private final AccountSyncStateRepository syncStateRepository;
+    private final AccountSnapshotPagePersistenceService pagePersistenceService;
+
+    @Value("${app.abs.grpc.snapshot-page-size:500}")
+    private int pageSize;
+
+    public boolean loadNextPage() {
+        AccountSyncStateEntity syncState = syncStateRepository.findById(SYNC_NAME)
+                .orElseThrow(() -> new IllegalStateException("Account snapshot bootstrap has not been started"));
+
+        if (!SNAPSHOT_LOADING.equals(syncState.getStatus())) {
+            return false;
+        }
+        if (syncState.getSnapshotExpiresAt() == null || !syncState.getSnapshotExpiresAt().isAfter(Instant.now())) {
+            throw new IllegalStateException("ABS account snapshot token has expired; a new snapshot is required");
+        }
+        if (pageSize < 1 || pageSize > 5_000) {
+            throw new IllegalStateException("Configured ABS snapshot page size must be between 1 and 5000");
+        }
+
+        GetAccountSnapshotPageResponse page;
+        try {
+            page = absStub.withDeadlineAfter(30, TimeUnit.SECONDS)
+                    .getAccountSnapshotPage(GetAccountSnapshotPageRequest.newBuilder()
+                            .setSnapshotToken(syncState.getSnapshotToken())
+                            .setPageToken(syncState.getCursor() == null ? "" : syncState.getCursor())
+                            .setPageSize(pageSize)
+                            .build());
+        } catch (StatusRuntimeException exception) {
+            throw new IllegalStateException("Failed to load account snapshot page from ABS: "
+                    + exception.getStatus(), exception);
+        }
+
+        if (!syncState.getSnapshotId().equals(page.getSnapshotId())) {
+            throw new IllegalStateException("ABS returned a page belonging to a different snapshot");
+        }
+
+        pagePersistenceService.applyPage(syncState.getSnapshotId(), page.getNextPageToken(), page.getItemsList());
+        log.info("Applied {} account snapshot items for snapshot '{}'; more pages: {}",
+                page.getItemsCount(), syncState.getSnapshotId(), !page.getNextPageToken().isBlank());
+        return !page.getNextPageToken().isBlank();
+    }
+}
