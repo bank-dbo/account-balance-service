@@ -93,12 +93,19 @@ public class ProjectionGenerationKafkaContainerManager {
     }
 
     public void stop(UUID generationId) {
-        ConcurrentMessageListenerContainer<Object, Object> container = containers.remove(generationId);
-        buildingRoles.remove(generationId);
-        if (container != null) {
-            container.stop();
-            log.info("Stopped projection Kafka container: generation={}", generationId);
+        ConcurrentMessageListenerContainer<Object, Object> container = containers.get(generationId);
+        if (container == null) {
+            return;
         }
+
+        container.stop();
+        if (container.isRunning()) {
+            throw new IllegalStateException("Kafka container did not stop cleanly for generation " + generationId);
+        }
+
+        containers.remove(generationId, container);
+        buildingRoles.remove(generationId);
+        log.info("Stopped projection Kafka container: generation={}", generationId);
     }
 
     @PreDestroy
