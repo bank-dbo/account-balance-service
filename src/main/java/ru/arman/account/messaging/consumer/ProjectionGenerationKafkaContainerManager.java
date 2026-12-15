@@ -1,0 +1,89 @@
+package ru.arman.account.messaging.consumer;
+
+import com.fasterxml.jackson.databind.JsonNode;
+import java.util.UUID;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.ConcurrentMap;
+import lombok.extern.slf4j.Slf4j;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.kafka.core.ConsumerFactory;
+import org.springframework.kafka.listener.ConcurrentMessageListenerContainer;
+import org.springframework.kafka.listener.ContainerProperties;
+import org.springframework.kafka.listener.DefaultErrorHandler;
+import org.springframework.kafka.listener.MessageListener;
+import org.springframework.stereotype.Component;
+
+@Slf4j
+@Component
+public class ProjectionGenerationKafkaContainerManager {
+    private final ConsumerFactory<String, JsonNode> consumerFactory;
+    private final DefaultErrorHandler errorHandler;
+    private final AccountProjectionEventConsumer eventConsumer;
+    private final String topic;
+    private final String groupPrefix;
+    private final ConcurrentMap<UUID, ConcurrentMessageListenerContainer<String, JsonNode>> containers =
+            new ConcurrentHashMap<>();
+
+    public ProjectionGenerationKafkaContainerManager(
+            ConsumerFactory<String, JsonNode> consumerFactory,
+            DefaultErrorHandler errorHandler,
+            AccountProjectionEventConsumer eventConsumer,
+            @Value("${app.kafka.topics.account-state-updates:account-state-updates}") String topic,
+            @Value("${app.kafka.consumer.generation-group-prefix:account-balance-service}") String groupPrefix
+    ) {
+        this.consumerFactory = consumerFactory;
+        this.errorHandler = errorHandler;
+        this.eventConsumer = eventConsumer;
+        this.topic = topic;
+        this.groupPrefix = groupPrefix;
+    }
+
+    public String consumerGroupId(UUID generationId) {
+        if (generationId == null) {
+            throw new IllegalArgumentException("Projection generation ID must not be null");
+        }
+        return groupPrefix + "-" + generationId;
+    }
+
+    public void start(UUID generationId, boolean building) {
+        String groupId = consumerGroupId(generationId);
+        containers.compute(generationId, (id, existing) -> {
+            if (existing != null && existing.isRunning()) {
+                return existing;
+            }
+            if (existing != null) {
+                existing.stop();
+            }
+
+            ContainerProperties properties = new ContainerProperties(topic);
+            properties.setGroupId(groupId);
+            properties.setAckMode(ContainerProperties.AckMode.RECORD);
+            properties.setMessageListener((MessageListener<String, JsonNode>)
+                    record -> eventConsumer.consume(generationId, building, record));
+
+            ConcurrentMessageListenerContainer<String, JsonNode> container =
+                    new ConcurrentMessageListenerContainer<>(consumerFactory, properties);
+            container.setConcurrency(1);
+            container.setCommonErrorHandler(errorHandler);
+            container.setBeanName("projection-generation-" + generationId);
+            container.start();
+
+            log.info("Started projection Kafka container: generation={}, group={}, building={}",
+                    generationId, groupId, building);
+            return container;
+        });
+    }
+
+    public void stop(UUID generationId) {
+        ConcurrentMessageListenerContainer<String, JsonNode> container = containers.remove(generationId);
+        if (container != null) {
+            container.stop();
+            log.info("Stopped projection Kafka container: generation={}", generationId);
+        }
+    }
+
+    public boolean isRunning(UUID generationId) {
+        ConcurrentMessageListenerContainer<String, JsonNode> container = containers.get(generationId);
+        return container != null && container.isRunning();
+    }
+}
