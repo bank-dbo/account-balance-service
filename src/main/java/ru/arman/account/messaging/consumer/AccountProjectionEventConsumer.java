@@ -2,12 +2,14 @@ package ru.arman.account.messaging.consumer;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import java.util.function.Consumer;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.kafka.annotation.KafkaListener;
 import org.springframework.stereotype.Component;
 import ru.arman.account.messaging.event.AccountBalanceSnapshotEvent;
 import ru.arman.account.messaging.event.AccountSnapshotEvent;
+import ru.arman.account.messaging.event.AccountStateEvent;
 import ru.arman.account.service.AccountProjectionService;
 
 @Slf4j
@@ -25,19 +27,23 @@ public class AccountProjectionEventConsumer {
         String eventType = payload.path("eventType").asText();
 
         switch (eventType) {
-            case ACCOUNT_SNAPSHOT -> {
-                AccountSnapshotEvent event = objectMapper.convertValue(payload, AccountSnapshotEvent.class);
-                projectionService.applyAccountSnapshot(event);
-                log.debug("Account snapshot processed: eventId={}, accountId={}, version={}",
-                        event.eventId(), event.accountId(), event.accountVersion());
-            }
-            case BALANCE_SNAPSHOT -> {
-                AccountBalanceSnapshotEvent event = objectMapper.convertValue(payload, AccountBalanceSnapshotEvent.class);
-                projectionService.applyBalanceSnapshot(event);
-                log.debug("Account balance snapshot processed: eventId={}, accountId={}, version={}",
-                        event.eventId(), event.accountId(), event.balanceVersion());
-            }
+            case ACCOUNT_SNAPSHOT -> process(payload, AccountSnapshotEvent.class,
+                    projectionService::applyAccountSnapshot);
+            case BALANCE_SNAPSHOT -> process(payload, AccountBalanceSnapshotEvent.class,
+                    projectionService::applyBalanceSnapshot);
             default -> throw new IllegalArgumentException("Unsupported account state event type: " + eventType);
         }
+    }
+
+    private <T extends AccountStateEvent> void process(
+            JsonNode payload,
+            Class<T> eventClass,
+            Consumer<T> handler
+    ) {
+        T event = objectMapper.convertValue(payload, eventClass);
+        handler.accept(event);
+
+        log.debug("Account state event processed: eventId={}, accountId={}, eventType={}, version={}",
+                event.eventId(), event.accountId(), event.getClass().getSimpleName(), event.version());
     }
 }
