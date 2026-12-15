@@ -1,0 +1,73 @@
+databaseChangeLog:
+  - changeSet:
+      id: 002-create-sync-tables
+      author: Arman Nurgaliev
+      changes:
+        - createTable:
+            tableName: processed_events
+            columns:
+              - column:
+                  name: event_id
+                  type: UUID
+                  constraints:
+                    nullable: false
+              - column:
+                  name: consumer_name
+                  type: VARCHAR(100)
+                  constraints:
+                    nullable: false
+              - column:
+                  name: processed_at
+                  type: TIMESTAMP WITH TIME ZONE
+                  defaultValueComputed: CURRENT_TIMESTAMP
+                  constraints:
+                    nullable: false
+        - addPrimaryKey:
+            tableName: processed_events
+            columnNames: event_id, consumer_name
+            constraintName: pk_processed_events
+        - createTable:
+            tableName: account_sync_state
+            columns:
+              - column:
+                  name: sync_name
+                  type: VARCHAR(100)
+                  constraints:
+                    primaryKey: true
+                    nullable: false
+              - column:
+                  name: status
+                  type: VARCHAR(20)
+                  constraints:
+                    nullable: false
+              - column:
+                  name: last_sync_at
+                  type: TIMESTAMP WITH TIME ZONE
+              - column:
+                  name: last_event_at
+                  type: TIMESTAMP WITH TIME ZONE
+              - column:
+                  name: cursor
+                  type: VARCHAR(500)
+              - column:
+                  name: kafka_topic
+                  type: VARCHAR(249)
+              - column:
+                  name: kafka_partition
+                  type: INTEGER
+              - column:
+                  name: last_processed_offset
+                  type: BIGINT
+              - column:
+                  name: last_error
+                  type: TEXT
+              - column:
+                  name: updated_at
+                  type: TIMESTAMP WITH TIME ZONE
+                  defaultValueComputed: CURRENT_TIMESTAMP
+                  constraints:
+                    nullable: false
+        - sql:
+            sql: ALTER TABLE account_sync_state ADD CONSTRAINT chk_sync_partition_nonnegative CHECK (kafka_partition IS NULL OR kafka_partition >= 0)
+        - sql:
+            sql: ALTER TABLE account_sync_state ADD CONSTRAINT chk_sync_offset_nonnegative CHECK (last_processed_offset IS NULL OR last_processed_offset >= 0)
