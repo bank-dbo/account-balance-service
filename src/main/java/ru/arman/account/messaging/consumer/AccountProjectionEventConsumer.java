@@ -22,11 +22,13 @@ import ru.arman.account.service.AccountProjectionService;
 public class AccountProjectionEventConsumer {
     private static final String ACCOUNT_SNAPSHOT = "ACCOUNT_SNAPSHOT";
     private static final String BALANCE_SNAPSHOT = "BALANCE_SNAPSHOT";
+    private static final String CUTOVER_BARRIER = "CUTOVER_BARRIER";
     private static final String CONTROL_KEY = "ACCOUNT_STATE";
 
     private final ObjectMapper objectMapper;
     private final AccountProjectionService projectionService;
     private final ProjectionControlRepository projectionControlRepository;
+    private final ru.arman.account.service.ProjectionCutoverBarrierService cutoverBarrierService;
 
     @KafkaListener(
             id = "account-state-updates-listener",
@@ -34,6 +36,11 @@ public class AccountProjectionEventConsumer {
             autoStartup = "false"
     )
     public void consume(ConsumerRecord<String, JsonNode> record) {
+        if (record.value() != null && CUTOVER_BARRIER.equals(record.value().path("eventType").asText())) {
+            log.debug("Cutover barrier observed by active generation consumer and ignored: partition={}, offset={}",
+                    record.partition(), record.offset());
+            return;
+        }
         processPayload(record.value(), null, record);
     }
 
@@ -51,6 +58,10 @@ public class AccountProjectionEventConsumer {
             throw new IllegalStateException("Building projection generation is not configured");
         }
 
+        if (record.value() != null && CUTOVER_BARRIER.equals(record.value().path("eventType").asText())) {
+            cutoverBarrierService.processBarrier(generationId, record);
+            return;
+        }
         processPayload(record.value(), generationId, record);
         log.debug("Building projection event consumed: topic={}, partition={}, offset={}, generation={}",
                 record.topic(), record.partition(), record.offset(), generationId);
