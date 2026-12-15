@@ -4,13 +4,122 @@ databaseChangeLog:
       author: Arman Nurgaliev
       changes:
         - createTable:
+            tableName: projection_generation
+            columns:
+              - column:
+                  name: generation_id
+                  type: UUID
+                  constraints:
+                    primaryKey: true
+                    nullable: false
+              - column:
+                  name: status
+                  type: VARCHAR(30)
+                  constraints:
+                    nullable: false
+              - column:
+                  name: snapshot_id
+                  type: VARCHAR(128)
+              - column:
+                  name: snapshot_token
+                  type: TEXT
+              - column:
+                  name: snapshot_expires_at
+                  type: TIMESTAMP WITH TIME ZONE
+              - column:
+                  name: snapshot_cursor
+                  type: TEXT
+              - column:
+                  name: kafka_topic
+                  type: VARCHAR(249)
+              - column:
+                  name: created_at
+                  type: TIMESTAMP WITH TIME ZONE
+                  defaultValueComputed: CURRENT_TIMESTAMP
+                  constraints:
+                    nullable: false
+              - column:
+                  name: completed_at
+                  type: TIMESTAMP WITH TIME ZONE
+              - column:
+                  name: activated_at
+                  type: TIMESTAMP WITH TIME ZONE
+              - column:
+                  name: retired_at
+                  type: TIMESTAMP WITH TIME ZONE
+              - column:
+                  name: last_error
+                  type: TEXT
+        - sql:
+            sql: ALTER TABLE projection_generation ADD CONSTRAINT chk_projection_generation_status CHECK (status IN ('BUILDING', 'SNAPSHOT_LOADING', 'SNAPSHOT_EXPIRED', 'CATCHING_UP', 'READY_TO_ACTIVATE', 'ACTIVE', 'RETIRED', 'FAILED'))
+        - sql:
+            sql: CREATE UNIQUE INDEX uq_projection_generation_active ON projection_generation ((1)) WHERE status = 'ACTIVE'
+        - sql:
+            sql: CREATE UNIQUE INDEX uq_projection_generation_building ON projection_generation ((1)) WHERE status IN ('BUILDING', 'SNAPSHOT_LOADING', 'SNAPSHOT_EXPIRED', 'CATCHING_UP', 'READY_TO_ACTIVATE')
+        - insert:
+            tableName: projection_generation
+            columns:
+              - column:
+                  name: generation_id
+                  value: 00000000-0000-0000-0000-000000000001
+              - column:
+                  name: status
+                  value: ACTIVE
+        - createTable:
+            tableName: projection_control
+            columns:
+              - column:
+                  name: control_key
+                  type: VARCHAR(100)
+                  constraints:
+                    primaryKey: true
+                    nullable: false
+              - column:
+                  name: active_generation_id
+                  type: UUID
+              - column:
+                  name: building_generation_id
+                  type: UUID
+              - column:
+                  name: updated_at
+                  type: TIMESTAMP WITH TIME ZONE
+                  defaultValueComputed: CURRENT_TIMESTAMP
+                  constraints:
+                    nullable: false
+        - addForeignKeyConstraint:
+            baseTableName: projection_control
+            baseColumnNames: active_generation_id
+            referencedTableName: projection_generation
+            referencedColumnNames: generation_id
+            constraintName: fk_projection_control_active_generation
+        - addForeignKeyConstraint:
+            baseTableName: projection_control
+            baseColumnNames: building_generation_id
+            referencedTableName: projection_generation
+            referencedColumnNames: generation_id
+            constraintName: fk_projection_control_building_generation
+        - insert:
+            tableName: projection_control
+            columns:
+              - column:
+                  name: control_key
+                  value: ACCOUNT_STATE
+              - column:
+                  name: active_generation_id
+                  value: 00000000-0000-0000-0000-000000000001
+        - createTable:
             tableName: accounts
             columns:
+              - column:
+                  name: generation_id
+                  type: UUID
+                  defaultValue: 00000000-0000-0000-0000-000000000001
+                  constraints:
+                    nullable: false
               - column:
                   name: account_id
                   type: UUID
                   constraints:
-                    primaryKey: true
                     nullable: false
               - column:
                   name: customer_id
@@ -66,18 +175,24 @@ databaseChangeLog:
                   defaultValueComputed: CURRENT_TIMESTAMP
                   constraints:
                     nullable: false
+        - addPrimaryKey:
+            tableName: accounts
+            columnNames: generation_id, account_id
+            constraintName: pk_accounts
         - createTable:
             tableName: account_balances
             columns:
               - column:
+                  name: generation_id
+                  type: UUID
+                  defaultValue: 00000000-0000-0000-0000-000000000001
+                  constraints:
+                    nullable: false
+              - column:
                   name: account_id
                   type: UUID
                   constraints:
-                    primaryKey: true
                     nullable: false
-                    foreignKeyName: fk_account_balances_account
-                    references: accounts(account_id)
-                    deleteCascade: true
               - column:
                   name: current_balance
                   type: NUMERIC(19,4)
@@ -110,6 +225,17 @@ databaseChangeLog:
                   defaultValueComputed: CURRENT_TIMESTAMP
                   constraints:
                     nullable: false
+        - addPrimaryKey:
+            tableName: account_balances
+            columnNames: generation_id, account_id
+            constraintName: pk_account_balances
+        - addForeignKeyConstraint:
+            baseTableName: account_balances
+            baseColumnNames: generation_id, account_id
+            referencedTableName: accounts
+            referencedColumnNames: generation_id, account_id
+            constraintName: fk_account_balances_account
+            onDelete: CASCADE
         - createIndex:
             tableName: accounts
             indexName: idx_accounts_customer_status
@@ -130,5 +256,3 @@ databaseChangeLog:
       file: db/changelog/003-extend-account-sync-state.yaml
   - include:
       file: db/changelog/004-add-snapshot-expiration.yaml
-  - include:
-      file: db/changelog/005-add-projection-generations.yaml
