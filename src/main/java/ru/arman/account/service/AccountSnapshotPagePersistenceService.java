@@ -10,22 +10,26 @@ import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import ru.arman.account.entity.AccountSyncStateEntity;
+import ru.arman.account.entity.ProjectionControlEntity;
 import ru.arman.account.grpc.v1.AccountSnapshot;
 import ru.arman.account.grpc.v1.AccountSnapshotItem;
 import ru.arman.account.grpc.v1.BalanceSnapshot;
 import ru.arman.account.messaging.event.AccountBalanceSnapshotEvent;
 import ru.arman.account.messaging.event.AccountSnapshotEvent;
 import ru.arman.account.repository.AccountSyncStateRepository;
+import ru.arman.account.repository.ProjectionControlRepository;
 
 @Service
 @RequiredArgsConstructor
 public class AccountSnapshotPagePersistenceService {
     private static final String SYNC_NAME = "ACCOUNT_STATE";
+    private static final String CONTROL_KEY = "ACCOUNT_STATE";
     private static final String SNAPSHOT_LOADING = "SNAPSHOT_LOADING";
     private static final String OFFSETS_INITIALIZING = "OFFSETS_INITIALIZING";
     private static final String ABS_SOURCE_SYSTEM = "ABS";
 
     private final AccountSyncStateRepository syncStateRepository;
+    private final ProjectionControlRepository projectionControlRepository;
     private final AccountProjectionService projectionService;
 
     @Transactional
@@ -37,8 +41,10 @@ public class AccountSnapshotPagePersistenceService {
             throw new IllegalStateException("Snapshot page does not match the active bootstrap");
         }
 
+        UUID generationId = resolveSnapshotGenerationId();
+
         for (AccountSnapshotItem item : items) {
-            applyItem(snapshotId, item);
+            applyItem(snapshotId, generationId, item);
         }
 
         if (nextPageToken.isBlank()) {
@@ -50,7 +56,21 @@ public class AccountSnapshotPagePersistenceService {
         syncStateRepository.save(syncState);
     }
 
-    private void applyItem(String snapshotId, AccountSnapshotItem item) {
+    private UUID resolveSnapshotGenerationId() {
+        ProjectionControlEntity control = projectionControlRepository.findById(CONTROL_KEY)
+                .orElseThrow(() -> new IllegalStateException("Projection control record was not initialized"));
+
+        UUID generationId = control.getBuildingGenerationId() != null
+                ? control.getBuildingGenerationId()
+                : control.getActiveGenerationId();
+
+        if (generationId == null) {
+            throw new IllegalStateException("No projection generation is available for snapshot loading");
+        }
+        return generationId;
+    }
+
+    private void applyItem(String snapshotId, UUID generationId, AccountSnapshotItem item) {
         if (!item.hasAccount()) {
             throw new IllegalArgumentException("ABS snapshot item does not contain account data");
         }
@@ -78,7 +98,7 @@ public class AccountSnapshotPagePersistenceService {
                 account.hasClosedAt() ? toInstant(account.getClosedAt()) : null,
                 account.getAccountVersion(),
                 toInstant(account.getOccurredAt())
-        ));
+        ), generationId);
 
         if (item.hasBalance()) {
             BalanceSnapshot balance = item.getBalance();
@@ -95,7 +115,7 @@ public class AccountSnapshotPagePersistenceService {
                     new BigDecimal(balance.getBlockedAmount()),
                     balance.getBalanceVersion(),
                     toInstant(balance.getOccurredAt())
-            ));
+            ), generationId);
         }
     }
 
