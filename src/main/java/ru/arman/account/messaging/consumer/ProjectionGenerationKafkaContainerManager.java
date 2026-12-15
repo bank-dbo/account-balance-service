@@ -43,6 +43,11 @@ public class ProjectionGenerationKafkaContainerManager {
         if (generationId == null) {
             throw new IllegalArgumentException("Projection generation ID must not be null");
         }
+        UUID initialGenerationId = UUID.fromString("00000000-0000-0000-0000-000000000001");
+        if (initialGenerationId.equals(generationId)) {
+            // Preserve the original consumer group whose offsets were initialized by the first bootstrap.
+            return groupPrefix;
+        }
         return groupPrefix + "-" + generationId;
     }
 
