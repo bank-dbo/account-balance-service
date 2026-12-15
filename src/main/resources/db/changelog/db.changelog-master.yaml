@@ -224,6 +224,67 @@ databaseChangeLog:
         - sql:
             sql: ALTER TABLE projection_generation_dlt_failure ADD CONSTRAINT chk_projection_generation_dlt_failure_status CHECK (status IN ('UNRESOLVED', 'RESOLVED'))
         - createTable:
+            tableName: projection_generation_cutover_request
+            columns:
+              - column:
+                  name: generation_id
+                  type: UUID
+                  constraints:
+                    primaryKey: true
+                    nullable: false
+              - column:
+                  name: snapshot_id
+                  type: VARCHAR(128)
+                  constraints:
+                    nullable: false
+              - column:
+                  name: cutover_request_id
+                  type: VARCHAR(128)
+                  constraints:
+                    nullable: false
+                    unique: true
+              - column:
+                  name: kafka_topic
+                  type: VARCHAR(249)
+                  constraints:
+                    nullable: false
+              - column:
+                  name: status
+                  type: VARCHAR(20)
+                  defaultValue: REQUESTED
+                  constraints:
+                    nullable: false
+              - column:
+                  name: barrier_id
+                  type: VARCHAR(128)
+              - column:
+                  name: last_error
+                  type: TEXT
+              - column:
+                  name: requested_at
+                  type: TIMESTAMP WITH TIME ZONE
+                  defaultValueComputed: CURRENT_TIMESTAMP
+                  constraints:
+                    nullable: false
+              - column:
+                  name: registered_at
+                  type: TIMESTAMP WITH TIME ZONE
+              - column:
+                  name: updated_at
+                  type: TIMESTAMP WITH TIME ZONE
+                  defaultValueComputed: CURRENT_TIMESTAMP
+                  constraints:
+                    nullable: false
+        - addForeignKeyConstraint:
+            baseTableName: projection_generation_cutover_request
+            baseColumnNames: generation_id
+            referencedTableName: projection_generation
+            referencedColumnNames: generation_id
+            constraintName: fk_projection_generation_cutover_request_generation
+            onDelete: CASCADE
+        - sql:
+            sql: ALTER TABLE projection_generation_cutover_request ADD CONSTRAINT chk_projection_generation_cutover_request_status CHECK (status IN ('REQUESTED', 'REGISTERED'))
+        - createTable:
             tableName: projection_generation_barrier_registration
             columns:
               - column:
