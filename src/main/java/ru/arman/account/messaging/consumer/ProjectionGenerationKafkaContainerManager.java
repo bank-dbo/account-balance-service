@@ -5,6 +5,7 @@ import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ConcurrentMap;
 import lombok.extern.slf4j.Slf4j;
+import org.apache.kafka.clients.consumer.ConsumerRecord;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.kafka.core.ConsumerFactory;
 import org.springframework.kafka.listener.ConcurrentMessageListenerContainer;
@@ -25,7 +26,7 @@ public class ProjectionGenerationKafkaContainerManager {
             new ConcurrentHashMap<>();
 
     public ProjectionGenerationKafkaContainerManager(
-            ConsumerFactory<String, JsonNode> consumerFactory,
+            ConsumerFactory<Object, Object> consumerFactory,
             DefaultErrorHandler errorHandler,
             AccountProjectionEventConsumer eventConsumer,
             @Value("${app.kafka.topics.account-state-updates:account-state-updates}") String topic,
@@ -58,10 +59,18 @@ public class ProjectionGenerationKafkaContainerManager {
             ContainerProperties properties = new ContainerProperties(topic);
             properties.setGroupId(groupId);
             properties.setAckMode(ContainerProperties.AckMode.RECORD);
-            properties.setMessageListener((MessageListener<Object, Object>)
-                    record -> eventConsumer.consume(generationId, building, new org.apache.kafka.clients.consumer.ConsumerRecord<>(\n                            record.topic(), record.partition(), record.offset(),\n                            (String) record.key(), (JsonNode) record.value())));
+            properties.setMessageListener((MessageListener<Object, Object>) record -> {
+                ConsumerRecord<String, JsonNode> typedRecord = new ConsumerRecord<>(
+                        record.topic(),
+                        record.partition(),
+                        record.offset(),
+                        (String) record.key(),
+                        (JsonNode) record.value()
+                );
+                eventConsumer.consume(generationId, building, typedRecord);
+            });
 
-            ConcurrentMessageListenerContainer<String, JsonNode> container =
+            ConcurrentMessageListenerContainer<Object, Object> container =
                     new ConcurrentMessageListenerContainer<>(consumerFactory, properties);
             container.setConcurrency(1);
             container.setCommonErrorHandler(errorHandler);
@@ -75,7 +84,7 @@ public class ProjectionGenerationKafkaContainerManager {
     }
 
     public void stop(UUID generationId) {
-        ConcurrentMessageListenerContainer<String, JsonNode> container = containers.remove(generationId);
+        ConcurrentMessageListenerContainer<Object, Object> container = containers.remove(generationId);
         if (container != null) {
             container.stop();
             log.info("Stopped projection Kafka container: generation={}", generationId);
@@ -83,7 +92,7 @@ public class ProjectionGenerationKafkaContainerManager {
     }
 
     public boolean isRunning(UUID generationId) {
-        ConcurrentMessageListenerContainer<String, JsonNode> container = containers.get(generationId);
+        ConcurrentMessageListenerContainer<Object, Object> container = containers.get(generationId);
         return container != null && container.isRunning();
     }
 }
