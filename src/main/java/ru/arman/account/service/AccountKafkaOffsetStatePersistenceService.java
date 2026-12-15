@@ -33,6 +33,9 @@ public class AccountKafkaOffsetStatePersistenceService {
 
         AccountSyncStateEntity syncState = syncStateRepository.findById(SYNC_NAME)
                 .orElseThrow(() -> new IllegalStateException("Account sync state was not found"));
+        if (!"OFFSETS_INITIALIZING".equals(syncState.getStatus())) {
+            throw new IllegalStateException("Account sync state is not awaiting Kafka offset initialization");
+        }
         syncState.setStatus(COMPLETED);
         syncState.setCompletedAt(Instant.now());
         syncStateRepository.save(syncState);
