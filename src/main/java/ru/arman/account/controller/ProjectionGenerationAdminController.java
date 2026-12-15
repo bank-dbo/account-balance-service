@@ -16,6 +16,7 @@ import ru.arman.account.entity.ProjectionGenerationCutoverRequestEntity;
 import ru.arman.account.repository.ProjectionGenerationCutoverRequestRepository;
 import ru.arman.account.service.ProjectionCutoverBarrierRequestService;
 import ru.arman.account.service.ProjectionGenerationActivationService;
+import ru.arman.account.service.ProjectionGenerationService;
 
 @RestController
 @RequiredArgsConstructor
@@ -25,6 +26,7 @@ public class ProjectionGenerationAdminController {
     private final ProjectionCutoverBarrierRequestService cutoverBarrierRequestService;
     private final ProjectionGenerationCutoverRequestRepository cutoverRequestRepository;
     private final ProjectionGenerationActivationService activationService;
+    private final ProjectionGenerationService generationService;
 
     @PostMapping("/{generationId}/cutover-barrier")
     public ResponseEntity<CutoverBarrierRequestResponse> requestCutoverBarrier(
@@ -47,6 +49,12 @@ public class ProjectionGenerationAdminController {
     @GetMapping("/{generationId}/cutover-barrier")
     public CutoverBarrierRequestResponse getCutoverBarrierStatus(@PathVariable UUID generationId) {
         return loadResponse(generationId);
+    }
+
+    @PostMapping("/{generationId}/ready")
+    public GenerationReadyResponse markGenerationReady(@PathVariable UUID generationId) {
+        generationService.markReadyToActivate(generationId);
+        return new GenerationReadyResponse(generationId, "READY_TO_ACTIVATE");
     }
 
     @PostMapping("/{generationId}/activate")
@@ -74,7 +82,7 @@ public class ProjectionGenerationAdminController {
                 || code == Status.Code.RESOURCE_EXHAUSTED;
     }
 
-    public record ActivationResponse(
+    public record GenerationReadyResponse(UUID generationId, String status) {\n    }\n\n    public record ActivationResponse(
             UUID previousGenerationId,
             UUID activeGenerationId,
             Instant activatedAt
