@@ -3,9 +3,13 @@ package ru.arman.account.entity;
 import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
 import jakarta.persistence.Id;
+import jakarta.persistence.IdClass;
 import jakarta.persistence.Table;
+import java.io.Serializable;
 import java.time.Instant;
 import java.util.UUID;
+import lombok.AllArgsConstructor;
+import lombok.EqualsAndHashCode;
 import lombok.Getter;
 import lombok.NoArgsConstructor;
 import lombok.Setter;
@@ -14,17 +18,19 @@ import lombok.Setter;
 @Setter
 @NoArgsConstructor
 @Entity
+@IdClass(AccountSyncStateEntity.AccountSyncStateId.class)
 @Table(name = "account_sync_state")
 public class AccountSyncStateEntity {
     @Id
     @Column(name = "sync_name", nullable = false, length = 100)
     private String syncName;
 
-    @Column(name = "status", nullable = false, length = 20)
-    private String status;
-
+    @Id
     @Column(name = "generation_id", nullable = false)
     private UUID generationId;
+
+    @Column(name = "status", nullable = false, length = 20)
+    private String status;
 
     @Column(name = "last_sync_at")
     private Instant lastSyncAt;
@@ -64,4 +70,14 @@ public class AccountSyncStateEntity {
 
     @Column(name = "updated_at", nullable = false, insertable = false, updatable = false)
     private Instant updatedAt;
+
+    @Getter
+    @Setter
+    @NoArgsConstructor
+    @AllArgsConstructor
+    @EqualsAndHashCode
+    public static class AccountSyncStateId implements Serializable {
+        private String syncName;
+        private UUID generationId;
+    }
 }
