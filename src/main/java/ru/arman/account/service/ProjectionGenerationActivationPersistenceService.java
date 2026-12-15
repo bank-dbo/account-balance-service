@@ -2,6 +2,8 @@ package ru.arman.account.service;
 
 import java.time.Instant;
 import java.util.List;
+import java.util.Set;
+import java.util.stream.Collectors;
 import java.util.UUID;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
@@ -78,16 +80,26 @@ public class ProjectionGenerationActivationPersistenceService {
     }
 
     private void assertBuildingProgressIsNotBehind(UUID activeGenerationId, UUID buildingGenerationId) {
-        List<AccountSyncPartitionStateEntity> expectedPartitions = syncPartitionRepository.findAll().stream()
-                .filter(row -> SYNC_NAME.equals(row.getId().getSyncName())
-                        && activeGenerationId.equals(row.getId().getGenerationId()))
+        List<AccountSyncPartitionStateEntity> allPartitions = syncPartitionRepository.findAll().stream()
+                .filter(row -> SYNC_NAME.equals(row.getId().getSyncName()))
                 .toList();
+        List<AccountSyncPartitionStateEntity> activePartitions = allPartitions.stream()
+                .filter(row -> activeGenerationId.equals(row.getId().getGenerationId()))
+                .toList();
+        Set<String> activePartitionKeys = partitionKeys(activePartitions);
+        Set<String> buildingPartitionKeys = partitionKeys(allPartitions.stream()
+                .filter(row -> buildingGenerationId.equals(row.getId().getGenerationId()))
+                .toList());
 
-        if (expectedPartitions.isEmpty()) {
+        if (activePartitionKeys.isEmpty()) {
             throw new IllegalStateException("Active generation has no initialized snapshot partition metadata");
         }
+        if (!activePartitionKeys.equals(buildingPartitionKeys)) {
+            throw new IllegalStateException("Active and building generations have different Kafka partition sets; "
+                    + "a consistent rebuild is required before activation");
+        }
 
-        for (AccountSyncPartitionStateEntity partition : expectedPartitions) {
+        for (AccountSyncPartitionStateEntity partition : activePartitions) {
             if (!partition.isOffsetInitialized()) {
                 throw new IllegalStateException("Active generation has an uninitialized Kafka partition");
             }
@@ -113,6 +125,12 @@ public class ProjectionGenerationActivationPersistenceService {
                         + activeProgress.getNextOffsetToProcess() + ")");
             }
         }
+    }
+
+    private Set<String> partitionKeys(List<AccountSyncPartitionStateEntity> partitions) {
+        return partitions.stream()
+                .map(row -> row.getId().getTopic() + ":" + row.getId().getPartitionId())
+                .collect(Collectors.toSet());
     }
 
     public record ActivationResult(
