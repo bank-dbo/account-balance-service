@@ -5,9 +5,9 @@ Read-only account and balance projection for the DBO platform.
 ## Architecture decisions
 
 - ABS is the only source of truth for accounts and balances.
-- Kafka carries account and balance state-change events from ABS.
-- gRPC is used for initial snapshot loading, lookup of a missing account, and reconciliation.
-- PostgreSQL stores a local, versioned projection; it is not the system of record.
+- Kafka carries complete account and balance state snapshots from ABS.
+- gRPC is intended for initial snapshot loading, lookup of a missing account, and reconciliation.
+- PostgreSQL stores a local, independently versioned account and balance projection; it is not the system of record.
 - Redis is intentionally excluded from the first implementation.
 - Customer ownership is derived from the authenticated JWT claim `customerId`. A caller-supplied header or request field is never trusted for ownership.
 
@@ -19,20 +19,75 @@ Read-only account and balance projection for the DBO platform.
 
 A gRPC fallback must verify the ABS owner against the JWT customer ID. Return 404 for both unknown and foreign accounts to avoid disclosing account existence.
 
+## Kafka event contract
+
+The consumer reads one topic, configurable through `ACCOUNT_STATE_UPDATES_TOPIC` (default: `account-state-updates`). Both event types must use `accountId` as the Kafka message key. This keeps all state changes for one account in the same partition and preserves their order.
+
+Every event contains:
+- `eventType`: `ACCOUNT_SNAPSHOT` or `BALANCE_SNAPSHOT`
+- `eventId`: globally unique UUID for idempotency
+- `sourceSystem`: must be `ABS`
+- `accountId`: UUID
+- `occurredAt`: ABS state timestamp in ISO-8601 format
+
+Account snapshot payload additionally contains `customerId`, `accountNumberMasked`, `accountType`, `currency`, `status`, optional `openedAt`/`closedAt`, and `accountVersion`.
+
+Balance snapshot payload additionally contains `currentBalance`, `availableBalance`, `blockedAmount`, and `balanceVersion`. Amounts are decimal values with at most four fractional digits. Negative current/available balances are permitted; `blockedAmount` must be non-negative.
+
+Example account event:
+
+```json
+{
+  "eventType": "ACCOUNT_SNAPSHOT",
+  "eventId": "11111111-1111-4111-8111-111111111111",
+  "sourceSystem": "ABS",
+  "accountId": "22222222-2222-4222-8222-222222222222",
+  "customerId": "33333333-3333-4333-8333-333333333333",
+  "accountNumberMasked": "****1234",
+  "accountType": "CURRENT",
+  "currency": "RUB",
+  "status": "ACTIVE",
+  "openedAt": "2026-01-10T10:00:00Z",
+  "closedAt": null,
+  "accountVersion": 1,
+  "occurredAt": "2026-01-10T10:00:00Z"
+}
+```
+
+Example balance event:
+
+```json
+{
+  "eventType": "BALANCE_SNAPSHOT",
+  "eventId": "44444444-4444-4444-8444-444444444444",
+  "sourceSystem": "ABS",
+  "accountId": "22222222-2222-4222-8222-222222222222",
+  "currentBalance": 12500.0000,
+  "availableBalance": 10000.0000,
+  "blockedAmount": 2500.0000,
+  "balanceVersion": 7,
+  "occurredAt": "2026-01-10T10:05:00Z"
+}
+```
+
+The account snapshot should be published before the first balance snapshot for a new account. Account and balance versions are independent. The consumer:
+- rejects events not originating from ABS or with an invalid contract;
+- updates only the projection represented by the event type;
+- ignores stale versions;
+- records processed event IDs in the same PostgreSQL transaction as the projection update;
+- serializes updates for an account using a PostgreSQL row lock.
+
+Events are full snapshots, not deltas. A balance event never changes account metadata, and an account event never changes the balance.
+
 ## Synchronization
 
-- Kafka events contain complete state snapshots, not balance deltas.
-- Kafka message key is `accountId`, preserving per-account ordering within a partition.
-- Account metadata and balance have independent ABS versions.
-- Projection updates and processed-event idempotency records are committed in one PostgreSQL transaction.
-- Older or duplicate versions never overwrite newer projection state.
-- Initial snapshot loading must use an ABS-provided watermark/snapshot token so concurrent Kafka events can be reconciled without gaps. The exact protocol is subject to the ABS gRPC contract.
+- Initial snapshot loading and reconciliation through gRPC are not implemented yet.
+- The initial snapshot protocol must use an ABS-provided watermark/snapshot token so concurrent Kafka events can be reconciled without gaps.
 - Reconciliation compares ABS versions with local versions and never blindly overwrites a newer projection.
 
 ## Initial scope
 
 This service is read-only. Account opening, transfers, deposits, withdrawals, and balance mutations remain outside this service and are owned by ABS-backed banking workflows.
-
 
 ## Database configuration
 
@@ -51,6 +106,6 @@ The password value is not committed to this repository. It must be supplied thro
 - Kafka processed-event and synchronization-state schema.
 - JPA projection entities and repositories.
 - Read-only customer-scoped REST endpoints backed by PostgreSQL.
-- JWT `customerId` claim is used for ownership filtering.
+- Kafka consumer for ABS account and balance snapshots with version checks and transactional idempotency.
 
-The gRPC fallback for missing accounts and Kafka event consumers are planned next. Until those components are implemented, REST endpoints read only the local projection.
+The gRPC fallback for missing accounts, initial snapshot loading, reconciliation, and explicit retry/DLT policy remain future work.
