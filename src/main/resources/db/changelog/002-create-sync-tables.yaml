@@ -53,6 +53,12 @@ databaseChangeLog:
                   constraints:
                     nullable: false
               - column:
+                  name: generation_id
+                  type: UUID
+                  defaultValue: '00000000-0000-0000-0000-000000000001'
+                  constraints:
+                    nullable: false
+              - column:
                   name: last_sync_at
                   type: TIMESTAMP WITH TIME ZONE
               - column:
@@ -79,6 +85,12 @@ databaseChangeLog:
                   defaultValueComputed: CURRENT_TIMESTAMP
                   constraints:
                     nullable: false
+        - addForeignKeyConstraint:
+            baseTableName: account_sync_state
+            baseColumnNames: generation_id
+            referencedTableName: projection_generation
+            referencedColumnNames: generation_id
+            constraintName: fk_account_sync_state_generation
         - sql:
             sql: ALTER TABLE account_sync_state ADD CONSTRAINT chk_sync_partition_nonnegative CHECK (kafka_partition IS NULL OR kafka_partition >= 0)
         - sql:
