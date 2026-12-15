@@ -50,6 +50,13 @@ public class AccountSyncBootstrapCoordinator implements ApplicationRunner {
                     () -> new IllegalStateException("Account sync state disappeared after Kafka offset initialization"));
         }
 
+        if ("SNAPSHOT_EXPIRED".equals(syncState.getStatus())) {
+            log.error("Account snapshot '{}' expired before bootstrap completed. "
+                            + "Kafka listener remains stopped. A staged projection rebuild is required before retrying.",
+                    syncState.getSnapshotId());
+            return;
+        }
+
         if (!COMPLETED_STATUS.equalsIgnoreCase(syncState.getStatus())) {
             log.warn("Account state bootstrap status is '{}'. Kafka listener remains stopped.", syncState.getStatus());
             return;
