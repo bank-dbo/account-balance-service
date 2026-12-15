@@ -163,5 +163,6 @@ The password value is not committed to this repository. It must be supplied thro
 - JPA projection entities and repositories.
 - Read-only customer-scoped REST endpoints backed by PostgreSQL.
 - Kafka consumer for ABS account and balance snapshots with version checks and transactional idempotency.
+- Kafka listener startup is gated by `AccountSyncBootstrapCoordinator`: it starts only when the `ACCOUNT_STATE` synchronization record has status `COMPLETED`. If the record is missing or has any other status, the listener remains stopped. On restart after completion, existing consumer-group offsets are reused and are not reset by the coordinator.
 
-The gRPC fallback for missing accounts, initial snapshot loading, and reconciliation remain future work.
+The initial snapshot bootstrap (including creation and progression of the `ACCOUNT_STATE` synchronization record), gRPC fallback for missing accounts, and reconciliation remain future work. Until the initial snapshot bootstrap is implemented and marks the synchronization as `COMPLETED`, the Kafka listener intentionally remains stopped.
