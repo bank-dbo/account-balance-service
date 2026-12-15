@@ -27,6 +27,12 @@ public class AccountSnapshotPageService {
     @Value("${app.abs.grpc.snapshot-page-size:500}")
     private int pageSize;
 
+    public void loadAllPages() {
+        while (loadNextPage()) {
+            // Continue until ABS returns an empty next-page token.
+        }
+    }
+
     public boolean loadNextPage() {
         AccountSyncStateEntity syncState = syncStateRepository.findById(SYNC_NAME)
                 .orElseThrow(() -> new IllegalStateException("Account snapshot bootstrap has not been started"));
