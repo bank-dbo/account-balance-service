@@ -10,11 +10,16 @@ import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 import ru.arman.account.entity.AccountEntity;
 
-public interface AccountRepository extends JpaRepository<AccountEntity, UUID> {
-    List<AccountEntity> findAllByCustomerIdOrderByCreatedAtDesc(UUID customerId);
-    Optional<AccountEntity> findByAccountIdAndCustomerId(UUID accountId, UUID customerId);
+public interface AccountRepository extends JpaRepository<AccountEntity, AccountEntity.AccountId> {
+    List<AccountEntity> findAllByGenerationIdAndCustomerIdOrderByCreatedAtDesc(UUID generationId, UUID customerId);
+
+    Optional<AccountEntity> findByAccountIdAndGenerationIdAndCustomerId(
+            UUID accountId, UUID generationId, UUID customerId);
 
     @Lock(LockModeType.PESSIMISTIC_WRITE)
-    @Query("select account from AccountEntity account where account.accountId = :accountId")
-    Optional<AccountEntity> findByIdForUpdate(@Param("accountId") UUID accountId);
+    @Query("select account from AccountEntity account where account.accountId = :accountId "
+            + "and account.generationId = :generationId")
+    Optional<AccountEntity> findByAccountIdAndGenerationIdForUpdate(
+            @Param("accountId") UUID accountId,
+            @Param("generationId") UUID generationId);
 }
