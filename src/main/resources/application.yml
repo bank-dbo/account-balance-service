@@ -47,8 +47,7 @@ spring:
 app:
   kafka:
     topics:
-      account-updates: ${ACCOUNT_UPDATES_TOPIC:account-updates}
-      account-balance-updates: ${ACCOUNT_BALANCE_UPDATES_TOPIC:account-balance-updates}
+      account-state-updates: ${ACCOUNT_STATE_UPDATES_TOPIC:account-state-updates}
 
 management:
   endpoints:
