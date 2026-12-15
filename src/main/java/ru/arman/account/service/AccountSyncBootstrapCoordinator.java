@@ -40,25 +40,24 @@ public class AccountSyncBootstrapCoordinator implements ApplicationRunner {
 
         if (SNAPSHOT_LOADING_STATUS.equals(syncState.getStatus())) {
             snapshotPageService.loadAllPages();
-            syncState = syncStateRepository.findById(SYNC_NAME).orElseThrow(
-                    () -> new IllegalStateException("Account sync state disappeared after snapshot page loading"));
+            syncState = latestSyncState();
         }
 
         if (OFFSETS_INITIALIZING_STATUS.equals(syncState.getStatus())) {
             offsetInitializationService.initializeOffsets();
-            syncState = syncStateRepository.findById(SYNC_NAME).orElseThrow(
-                    () -> new IllegalStateException("Account sync state disappeared after Kafka offset initialization"));
+            syncState = latestSyncState();
         }
 
         if ("SNAPSHOT_EXPIRED".equals(syncState.getStatus())) {
-            log.error("Account snapshot '{}' expired before bootstrap completed. "
+            log.error("Account snapshot '{}' for generation '{}' expired before bootstrap completed. "
                             + "Kafka listener remains stopped. A staged projection rebuild is required before retrying.",
-                    syncState.getSnapshotId());
+                    syncState.getSnapshotId(), syncState.getGenerationId());
             return;
         }
 
         if (!COMPLETED_STATUS.equalsIgnoreCase(syncState.getStatus())) {
-            log.warn("Account state bootstrap status is '{}'. Kafka listener remains stopped.", syncState.getStatus());
+            log.warn("Account state bootstrap status is '{}' for generation '{}'. Kafka listener remains stopped.",
+                    syncState.getStatus(), syncState.getGenerationId());
             return;
         }
 
@@ -71,5 +70,10 @@ public class AccountSyncBootstrapCoordinator implements ApplicationRunner {
             listenerContainer.start();
             log.info("Account state Kafka listener started after completed snapshot bootstrap");
         }
+    }
+
+    private AccountSyncStateEntity latestSyncState() {
+        return syncStateRepository.findTopBySyncNameOrderByStartedAtDesc(SYNC_NAME)
+                .orElseThrow(() -> new IllegalStateException("Account sync state was not found"));
     }
 }
