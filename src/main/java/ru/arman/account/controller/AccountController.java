@@ -2,6 +2,7 @@ package ru.arman.account.controller;
 
 import java.util.List;
 import java.util.UUID;
+import lombok.RequiredArgsConstructor;
 import org.springframework.security.oauth2.server.resource.authentication.JwtAuthenticationToken;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
@@ -13,15 +14,11 @@ import ru.arman.account.service.AccountQueryService;
 import ru.arman.security.CurrentCustomer;
 
 @RestController
+@RequiredArgsConstructor
 @RequestMapping("/api/v1/accounts")
 public class AccountController {
     private final AccountQueryService accountQueryService;
     private final CurrentCustomer currentCustomer;
-
-    public AccountController(AccountQueryService accountQueryService, CurrentCustomer currentCustomer) {
-        this.accountQueryService = accountQueryService;
-        this.currentCustomer = currentCustomer;
-    }
 
     @GetMapping
     public List<AccountResponse> getAccounts(JwtAuthenticationToken authentication) {
