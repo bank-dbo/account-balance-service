@@ -47,7 +47,7 @@ public class ProjectionCutoverBarrierService {
 
     @Transactional
     public ProjectionGenerationCutoverRequestEntity prepareCutoverRequest(UUID generationId) {
-        ProjectionGenerationEntity generation = generationRepository.findById(generationId)
+        ProjectionGenerationEntity generation = generationRepository.findByIdForUpdate(generationId)
                 .orElseThrow(() -> new IllegalArgumentException("Projection generation not found: " + generationId));
         if (!CATCHING_UP.equals(generation.getStatus())) {
             throw new IllegalStateException("Cutover barrier can only be requested while generation is CATCHING_UP");
@@ -82,7 +82,22 @@ public class ProjectionCutoverBarrierService {
         request.setCutoverRequestId(UUID.randomUUID().toString());
         request.setKafkaTopic(syncState.getKafkaTopic());
         request.setStatus("REQUESTED");
-        return cutoverRequestRepository.save(request);
+        request = cutoverRequestRepository.saveAndFlush(request);
+
+        // Register request identity before calling ABS. Kafka may deliver the
+        // barrier before the gRPC response is received.
+        for (Integer partition : expectedPartitions) {
+            ProjectionGenerationBarrierRegistrationId registrationId =
+                    new ProjectionGenerationBarrierRegistrationId(generationId, syncState.getKafkaTopic(), partition);
+            ProjectionGenerationBarrierRegistrationEntity registration =
+                    new ProjectionGenerationBarrierRegistrationEntity();
+            registration.setId(registrationId);
+            registration.setSnapshotId(syncState.getSnapshotId());
+            registration.setCutoverRequestId(request.getCutoverRequestId());
+            registration.setBarrierId(null);
+            registrationRepository.save(registration);
+        }
+        return request;
     }
 
     @Transactional
@@ -170,9 +185,17 @@ public class ProjectionCutoverBarrierService {
                     .orElse(null);
             if (existing != null) {
                 if (!snapshotId.equals(existing.getSnapshotId())
-                        || !cutoverRequestId.equals(existing.getCutoverRequestId())
-                        || !barrierId.equals(existing.getBarrierId())) {
+                        || !cutoverRequestId.equals(existing.getCutoverRequestId())) {
                     throw new IllegalStateException("Conflicting barrier registration already exists");
+                }
+                if (existing.getBarrierId() != null && !barrierId.equals(existing.getBarrierId())) {
+                    throw new IllegalStateException("ABS returned a barrier ID different from the observed Kafka barrier");
+                }
+                existing.setBarrierId(barrierId);
+                registrationRepository.save(existing);
+                ProjectionGenerationPartitionBarrierEntity observed = barrierRepository.findById(id).orElse(null);
+                if (observed != null && !barrierId.equals(observed.getBarrierId())) {
+                    throw new IllegalStateException("Registered barrier ID conflicts with an already consumed barrier");
                 }
                 continue;
             }
@@ -226,7 +249,9 @@ public class ProjectionCutoverBarrierService {
 
         requireEquals(registration.getSnapshotId(), snapshotId, "snapshotId");
         requireEquals(registration.getCutoverRequestId(), cutoverRequestId, "cutoverRequestId");
-        requireEquals(registration.getBarrierId(), barrierId, "barrierId");
+        if (registration.getBarrierId() != null) {
+            requireEquals(registration.getBarrierId(), barrierId, "barrierId");
+        }
 
         ProjectionGenerationPartitionBarrierId barrierKey =
                 new ProjectionGenerationPartitionBarrierId(generationId, record.topic(), record.partition());
