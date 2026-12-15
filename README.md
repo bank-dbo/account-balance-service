@@ -96,7 +96,7 @@ Projection data is generation-scoped from the initial database schema:
 - The initial schema seeds one active generation (`00000000-0000-0000-0000-000000000001`) and points `projection_control.active_generation_id` to it.
 - `accounts` and `account_balances` use the composite primary key `(generation_id, account_id)`; the balance row has a matching composite foreign key to its account.
 - `processed_events` includes `generation_id` in its primary key, so an event can be processed independently by different projection generations.
-- REST reads and the current Kafka/snapshot projection writer resolve the active generation through `projection_control`.
+- REST reads and the primary Kafka consumer resolve the active generation through `projection_control`. Snapshot page writes and the dedicated building-generation consumer use the generation ID pinned to that build.
 
 The generation registry permits at most one active generation and at most one in-progress generation. Lifecycle statuses are `BUILDING`, `SNAPSHOT_LOADING`, `SNAPSHOT_EXPIRED`, `CATCHING_UP`, `READY_TO_ACTIVATE`, `ACTIVE`, `RETIRED`, and `FAILED`.
 
