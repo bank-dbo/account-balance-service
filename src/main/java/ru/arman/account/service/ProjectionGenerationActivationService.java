@@ -27,11 +27,8 @@ public class ProjectionGenerationActivationService {
         UUID activeGenerationId = control.getActiveGenerationId();
         UUID currentBuildingGenerationId = control.getBuildingGenerationId();
 
-        if (buildingGenerationId == null && buildingGenerationId == currentBuildingGenerationId
-                && buildingGenerationId != null) {
-            throw new IllegalStateException("Invalid building generation state");
-        }
-        if (buildingGenerationId.equals(activeGenerationId) && currentBuildingGenerationId == null) {
+        if (buildingGenerationId != null && buildingGenerationId.equals(activeGenerationId)
+                && currentBuildingGenerationId == null) {
             ProjectionGenerationEntity active = generationRepository.findById(activeGenerationId)
                     .orElseThrow(() -> new IllegalStateException("Active projection generation does not exist"));
             if (!"ACTIVE".equals(active.getStatus())) {
@@ -41,7 +38,8 @@ public class ProjectionGenerationActivationService {
             return new ProjectionGenerationActivationPersistenceService.ActivationResult(
                     null, activeGenerationId, active.getActivatedAt());
         }
-        if (activeGenerationId == null || !buildingGenerationId.equals(currentBuildingGenerationId)) {
+        if (activeGenerationId == null || buildingGenerationId == null
+                || !buildingGenerationId.equals(currentBuildingGenerationId)) {
             throw new IllegalStateException("Requested generation is not the current building generation");
         }
 
