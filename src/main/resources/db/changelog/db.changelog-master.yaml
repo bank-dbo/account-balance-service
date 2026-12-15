@@ -61,7 +61,7 @@ databaseChangeLog:
             columns:
               - column:
                   name: generation_id
-                  value: 00000000-0000-0000-0000-000000000001
+                  value: '00000000-0000-0000-0000-000000000001'
               - column:
                   name: status
                   value: ACTIVE
@@ -106,7 +106,7 @@ databaseChangeLog:
                   value: ACCOUNT_STATE
               - column:
                   name: active_generation_id
-                  value: 00000000-0000-0000-0000-000000000001
+                  value: '00000000-0000-0000-0000-000000000001'
         - createTable:
             tableName: accounts
             columns:
