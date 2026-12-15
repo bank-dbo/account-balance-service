@@ -32,8 +32,9 @@ spring:
       value-deserializer: org.springframework.kafka.support.serializer.ErrorHandlingDeserializer
       properties:
         spring.deserializer.value.delegate.class: org.springframework.kafka.support.serializer.JsonDeserializer
-        spring.json.trusted.packages: ru.arman
+        spring.json.trusted.packages: ru.arman,com.fasterxml.jackson.databind
         spring.json.use.type.headers: false
+        spring.json.value.default.type: com.fasterxml.jackson.databind.JsonNode
   security:
     oauth2:
       resourceserver:
@@ -42,6 +43,12 @@ spring:
           jwk-set-uri: ${SPRING_SECURITY_OAUTH2_RESOURCESERVER_JWT_JWK_SET_URI:http://localhost:9000/oauth2/jwks}
           audiences:
             - bank-api
+
+app:
+  kafka:
+    topics:
+      account-updates: ${ACCOUNT_UPDATES_TOPIC:account-updates}
+      account-balance-updates: ${ACCOUNT_BALANCE_UPDATES_TOPIC:account-balance-updates}
 
 management:
   endpoints:
