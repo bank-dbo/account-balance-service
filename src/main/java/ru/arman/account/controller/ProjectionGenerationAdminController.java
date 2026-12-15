@@ -15,6 +15,7 @@ import org.springframework.web.bind.annotation.RestController;
 import ru.arman.account.entity.ProjectionGenerationCutoverRequestEntity;
 import ru.arman.account.repository.ProjectionGenerationCutoverRequestRepository;
 import ru.arman.account.service.ProjectionCutoverBarrierRequestService;
+import ru.arman.account.service.ProjectionGenerationActivationService;
 
 @RestController
 @RequiredArgsConstructor
@@ -23,6 +24,7 @@ public class ProjectionGenerationAdminController {
 
     private final ProjectionCutoverBarrierRequestService cutoverBarrierRequestService;
     private final ProjectionGenerationCutoverRequestRepository cutoverRequestRepository;
+    private final ProjectionGenerationActivationService activationService;
 
     @PostMapping("/{generationId}/cutover-barrier")
     public ResponseEntity<CutoverBarrierRequestResponse> requestCutoverBarrier(
@@ -47,6 +49,16 @@ public class ProjectionGenerationAdminController {
         return loadResponse(generationId);
     }
 
+    @PostMapping("/{generationId}/activate")
+    public ActivationResponse activateGeneration(@PathVariable UUID generationId) {
+        var result = activationService.activate(generationId);
+        return new ActivationResponse(
+                result.previousGenerationId(),
+                result.activeGenerationId(),
+                result.activatedAt()
+        );
+    }
+
     private CutoverBarrierRequestResponse loadResponse(UUID generationId) {
         ProjectionGenerationCutoverRequestEntity request = cutoverRequestRepository.findById(generationId)
                 .orElseThrow(() -> new IllegalArgumentException(
@@ -62,7 +74,7 @@ public class ProjectionGenerationAdminController {
                 || code == Status.Code.RESOURCE_EXHAUSTED;
     }
 
-    public record CutoverBarrierRequestResponse(
+    public record ActivationResponse(\n            UUID previousGenerationId,\n            UUID activeGenerationId,\n            Instant activatedAt\n    ) {\n    }\n\n    public record CutoverBarrierRequestResponse(
             UUID generationId,
             String snapshotId,
             String cutoverRequestId,
