@@ -19,22 +19,43 @@ public class AccountSyncStateEntity {
     @Id
     @Column(name = "sync_name", nullable = false, length = 100)
     private String syncName;
+
     @Column(name = "status", nullable = false, length = 20)
     private String status;
+
     @Column(name = "last_sync_at")
     private Instant lastSyncAt;
+
     @Column(name = "last_event_at")
     private Instant lastEventAt;
-    @Column(name = "cursor", length = 500)
+
+    @Column(name = "cursor", columnDefinition = "TEXT")
     private String cursor;
+
     @Column(name = "kafka_topic", length = 249)
     private String kafkaTopic;
+
     @Column(name = "kafka_partition")
     private Integer kafkaPartition;
+
     @Column(name = "last_processed_offset")
     private Long lastProcessedOffset;
+
     @Column(name = "last_error")
     private String lastError;
+
+    @Column(name = "snapshot_id", length = 128)
+    private String snapshotId;
+
+    @Column(name = "snapshot_token", columnDefinition = "TEXT")
+    private String snapshotToken;
+
+    @Column(name = "started_at")
+    private Instant startedAt;
+
+    @Column(name = "completed_at")
+    private Instant completedAt;
+
     @Column(name = "updated_at", nullable = false, insertable = false, updatable = false)
     private Instant updatedAt;
 }
