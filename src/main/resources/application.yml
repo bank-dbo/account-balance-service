@@ -45,6 +45,10 @@ spring:
             - bank-api
 
 app:
+  abs:
+    grpc:
+      host: ${ABS_GRPC_HOST:localhost}
+      port: ${ABS_GRPC_PORT:9091}
   kafka:
     topics:
       account-state-updates: ${ACCOUNT_STATE_UPDATES_TOPIC:account-state-updates}
