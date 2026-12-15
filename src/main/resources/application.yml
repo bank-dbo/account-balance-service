@@ -49,6 +49,7 @@ app:
     grpc:
       host: ${ABS_GRPC_HOST:localhost}
       port: ${ABS_GRPC_PORT:9091}
+      snapshot-page-size: ${ABS_SNAPSHOT_PAGE_SIZE:500}
   kafka:
     topics:
       account-state-updates: ${ACCOUNT_STATE_UPDATES_TOPIC:account-state-updates}
