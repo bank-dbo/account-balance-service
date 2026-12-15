@@ -89,7 +89,7 @@ Events are full snapshots, not deltas. A balance event never changes account met
 
 ## Synchronization
 
-Initial snapshot loading and reconciliation through gRPC are not implemented yet. The protobuf contract is in `src/main/proto/account_balance_sync.proto`.
+The initial snapshot flow is being implemented in stages. The protobuf contract is in `src/main/proto/account_balance_sync.proto`; the current implementation can request a snapshot descriptor from ABS and persist its identity, token, expiry, topic, and per-partition watermarks. Page loading and Kafka offset initialization are not implemented yet.
 
 ### Required ABS consistency guarantee
 
@@ -120,7 +120,7 @@ The sequence is:
 
 On subsequent application restarts, if bootstrap is `COMPLETED`, do not reset offsets. Start the listener and let Kafka resume from the group's committed offsets. If the process crashes during bootstrap, resume the same snapshot while its token is valid. If the token expired, start a new snapshot and restart the bootstrap safely. Never start the listener against a partially installed initial snapshot.
 
-The synchronization schema now includes snapshot identity/token fields and lifecycle timestamps in `account_sync_state`, plus `account_sync_partition_state` with one watermark row per sync name, topic, and partition. The page cursor and snapshot token use text-sized columns to support opaque ABS tokens. The persistence model is implemented; the gRPC bootstrap flow and Kafka offset initialization are still pending.
+The synchronization schema includes snapshot identity/token fields, creation and expiration timestamps, plus `account_sync_partition_state` with one watermark row per sync name, topic, and partition. The page cursor and snapshot token use text-sized columns to support opaque ABS tokens. Snapshot descriptor acquisition and persistence are implemented; page loading and Kafka offset initialization are still pending.
 
 This first bootstrap is intended for an empty projection. Replacing a populated projection is a different operation: a paginated snapshot cannot simply upsert records because accounts removed from ABS would remain locally. A future rebuild/re-sync must load into staging tables or a new projection generation and atomically switch the active generation; do not delete live projection rows at the beginning of a long-running snapshot.
 
@@ -165,5 +165,6 @@ The password value is not committed to this repository. It must be supplied thro
 - Kafka consumer for ABS account and balance snapshots with version checks and transactional idempotency.
 - Kafka listener startup is gated by `AccountSyncBootstrapCoordinator`: it starts only when the `ACCOUNT_STATE` synchronization record has status `COMPLETED`. If the record is missing or has any other status, the listener remains stopped. On restart after completion, existing consumer-group offsets are reused and are not reset by the coordinator.
 - gRPC client dependencies, protobuf/gRPC stub generation, and a configurable ABS channel (`ABS_GRPC_HOST`, `ABS_GRPC_PORT`) are configured. The channel currently uses plaintext transport for local development.
+- `AccountSnapshotBootstrapService` can call `BeginAccountSnapshot`, validate the descriptor and partition watermarks, and persist the snapshot token, expiry, topic, and watermarks in one database transaction. An existing synchronization record is reused on restart; the service does not yet load pages or start the Kafka listener.
 
-The initial snapshot bootstrap (including creation and progression of the `ACCOUNT_STATE` synchronization record), gRPC fallback for missing accounts, and reconciliation remain future work. Until the initial snapshot bootstrap is implemented and marks the synchronization as `COMPLETED`, the Kafka listener intentionally remains stopped.
+Snapshot page loading, Kafka consumer-group offset initialization, gRPC fallback for missing accounts, and reconciliation remain future work. The descriptor initialization method is not yet wired into application startup. Until the initial snapshot bootstrap is implemented and marks the synchronization as `COMPLETED`, the Kafka listener intentionally remains stopped.
