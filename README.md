@@ -89,7 +89,7 @@ Events are full snapshots, not deltas. A balance event never changes account met
 
 ## Synchronization
 
-The initial snapshot flow is being implemented in stages. The protobuf contract is in `src/main/proto/account_balance_sync.proto`; the service can request a snapshot descriptor from ABS, persist its identity/token/expiry and partition watermarks, and load pages using the saved opaque cursor. Each page's projection updates and cursor advancement are committed in one PostgreSQL transaction. Kafka offset initialization is not implemented yet.
+The initial snapshot flow is being implemented in stages. The protobuf contract is in `src/main/proto/account_balance_sync.proto`; the service can request a snapshot descriptor from ABS, persist its identity/token/expiry and partition watermarks, and load pages using the saved opaque cursor. Each page's projection updates and cursor advancement are committed in one PostgreSQL transaction. Kafka offsets are initialized from the ABS watermarks after all pages are loaded.
 
 ### Required ABS consistency guarantee
 
@@ -115,12 +115,12 @@ The sequence is:
 2. Call `BeginAccountSnapshot`. Persist the `snapshot_id`, `snapshot_token`, topic, and every partition's `next_offset_exclusive` before downloading pages.
 3. Fetch pages using the same snapshot token. Apply each page and persist its next page token/progress marker in the same PostgreSQL transaction. Repeating a page after a crash must be safe; projection writes use the existing independent account/balance version checks.
 4. When all pages are applied, change status to `OFFSETS_INITIALIZING`.
-5. While the consumer group is inactive, set its offset for every topic partition to the ABS-provided `next_offset_exclusive` using Kafka Admin API.
-6. Mark the bootstrap `COMPLETED` and start the listener. It consumes only events at or after the snapshot boundary.
+5. While the consumer group is inactive, verify that the ABS watermark partition set exactly matches the Kafka topic partition set, then set the group offset for every partition to the ABS-provided `next_offset_exclusive` using Kafka Admin API.
+6. After Kafka confirms the offset update, persist all partition flags as initialized and mark the bootstrap `COMPLETED` in one PostgreSQL transaction. The application startup coordinator then starts the listener. It consumes only events at or after the snapshot boundary.
 
 On subsequent application restarts, if bootstrap is `COMPLETED`, do not reset offsets. Start the listener and let Kafka resume from the group's committed offsets. If the process crashes during bootstrap, resume the same snapshot while its token is valid. If the token expired, start a new snapshot and restart the bootstrap safely. Never start the listener against a partially installed initial snapshot.
 
-The synchronization schema includes snapshot identity/token fields, creation and expiration timestamps, plus `account_sync_partition_state` with one watermark row per sync name, topic, and partition. The page cursor and snapshot token use text-sized columns to support opaque ABS tokens. Snapshot descriptor acquisition and persistence are implemented; page loading and Kafka offset initialization are still pending.
+The synchronization schema includes snapshot identity/token fields, creation and expiration timestamps, plus `account_sync_partition_state` with one watermark row per sync name, topic, and partition. The page cursor and snapshot token use text-sized columns to support opaque ABS tokens. Snapshot descriptor acquisition, page loading, and Kafka offset initialization are implemented as separate stages; automatically starting a fresh snapshot is not wired yet.
 
 This first bootstrap is intended for an empty projection. Replacing a populated projection is a different operation: a paginated snapshot cannot simply upsert records because accounts removed from ABS would remain locally. A future rebuild/re-sync must load into staging tables or a new projection generation and atomically switch the active generation; do not delete live projection rows at the beginning of a long-running snapshot.
 
@@ -167,5 +167,7 @@ The password value is not committed to this repository. It must be supplied thro
 - gRPC client dependencies, protobuf/gRPC stub generation, and a configurable ABS channel (`ABS_GRPC_HOST`, `ABS_GRPC_PORT`) are configured. The channel currently uses plaintext transport for local development.
 - `AccountSnapshotBootstrapService` can call `BeginAccountSnapshot`, validate the descriptor and partition watermarks, and persist the snapshot token, expiry, topic, and watermarks in one database transaction. An existing synchronization record is reused on restart.
 - `AccountSnapshotPageService` loads immutable ABS snapshot pages using the persisted cursor. Account and balance projection updates plus cursor advancement are atomic per page. Deterministic event IDs make replay of a page safe after a crash. The final page moves the sync state to `OFFSETS_INITIALIZING`.
+- `AccountKafkaOffsetInitializationService` verifies that the Kafka consumer group has no active members and that ABS watermarks cover exactly the current topic partitions. It then sets every group offset to the corresponding `next_offset_exclusive` and persists completion only after Kafka confirms the update.
+- `AccountSyncBootstrapCoordinator` invokes offset initialization for `OFFSETS_INITIALIZING` during application startup and starts the Kafka listener only after the state becomes `COMPLETED`.
 
 `AccountSnapshotPageService.loadAllPages()` resumes from the persisted cursor and applies each page atomically. Snapshot page loading is implemented but is not yet wired into application startup. Kafka consumer-group offset initialization, gRPC fallback for missing accounts, and reconciliation remain future work. Until the initial snapshot bootstrap is implemented and marks the synchronization as `COMPLETED`, the Kafka listener intentionally remains stopped.
