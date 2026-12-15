@@ -1,6 +1,5 @@
 package ru.arman.account.service;
 
-import java.time.Instant;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -16,7 +15,6 @@ import org.apache.kafka.clients.consumer.OffsetAndMetadata;
 import org.apache.kafka.common.TopicPartition;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
-import org.springframework.transaction.annotation.Transactional;
 import ru.arman.account.entity.AccountSyncPartitionStateEntity;
 import ru.arman.account.entity.AccountSyncStateEntity;
 import ru.arman.account.repository.AccountSyncPartitionStateRepository;
@@ -83,6 +81,12 @@ public class AccountKafkaOffsetInitializationService {
 
     private void verifyConsumerGroupIsInactive() {
         try {
+            boolean groupExists = adminClient.listConsumerGroups().all().get(15, TimeUnit.SECONDS).stream()
+                    .anyMatch(group -> consumerGroupId.equals(group.groupId()));
+            if (!groupExists) {
+                return;
+            }
+
             ConsumerGroupDescription description = adminClient.describeConsumerGroups(List.of(consumerGroupId))
                     .describedGroups().get(consumerGroupId).get(15, TimeUnit.SECONDS);
             ConsumerGroupState state = description.state();
