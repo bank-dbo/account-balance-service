@@ -107,15 +107,25 @@ A suitable ABS-side implementation is to coordinate the database snapshot with i
 
 ### DBO bootstrap sequence
 
-The consumer must not create a gap between snapshot loading and normal event processing. The intended bootstrap flow is:
+The initial bootstrap runs before the Kafka listener starts. The listener is configured with `autoStartup = false`; a bootstrap coordinator controls when it is started through `KafkaListenerEndpointRegistry`. This prevents the listener from advancing the consumer-group offsets while the initial snapshot is being installed.
 
-1. Ensure the account-state consumer is not concurrently applying records while the initial projection is being replaced.
-2. Call `BeginAccountSnapshot` and persist the snapshot ID and all partition watermarks as synchronization state.
-3. Fetch every page using the same snapshot token and apply the account and balance records to the projection. Snapshot application must be idempotent and must not overwrite a newer local version.
-4. Initialize the consumer group's offset for each partition to the returned `next_offset_exclusive` value before normal consumption resumes.
-5. Resume consumption. Records at or after each watermark are applied through the existing Kafka projection path.
+The sequence is:
 
-If the process fails before the snapshot and offsets are both committed as a completed bootstrap, it must resume or restart the bootstrap safely; it must not mark synchronization complete with only part of the snapshot applied. Snapshot pages, local projection changes, and synchronization status therefore need explicit progress tracking.
+1. On a fresh projection, create a synchronization record with status `SNAPSHOT_LOADING`.
+2. Call `BeginAccountSnapshot`. Persist the `snapshot_id`, `snapshot_token`, topic, and every partition's `next_offset_exclusive` before downloading pages.
+3. Fetch pages using the same snapshot token. Apply each page and persist its next page token/progress marker in the same PostgreSQL transaction. Repeating a page after a crash must be safe; projection writes use the existing independent account/balance version checks.
+4. When all pages are applied, change status to `OFFSETS_INITIALIZING`.
+5. While the consumer group is inactive, set its offset for every topic partition to the ABS-provided `next_offset_exclusive` using Kafka Admin API.
+6. Mark the bootstrap `COMPLETED` and start the listener. It consumes only events at or after the snapshot boundary.
+
+On subsequent application restarts, if bootstrap is `COMPLETED`, do not reset offsets. Start the listener and let Kafka resume from the group's committed offsets. If the process crashes during bootstrap, resume the same snapshot while its token is valid. If the token expired, start a new snapshot and restart the bootstrap safely. Never start the listener against a partially installed initial snapshot.
+
+The current `account_sync_state` table is a starting point, but it is not sufficient for this protocol: it stores only one partition/offset pair and has no dedicated snapshot identity/token fields. The implementation therefore needs to extend the synchronization state with snapshot ID/token and lifecycle timestamps, and add a partition-state table keyed by sync name, topic, and partition to persist every watermark. The page cursor must support the full opaque token returned by ABS (use a text-sized column, not an assumed short value).
+
+This first bootstrap is intended for an empty projection. Replacing a populated projection is a different operation: a paginated snapshot cannot simply upsert records because accounts removed from ABS would remain locally. A future rebuild/re-sync must load into staging tables or a new projection generation and atomically switch the active generation; do not delete live projection rows at the beginning of a long-running snapshot.
+
+A crash between setting Kafka offsets and marking bootstrap complete is recoverable: the listener is still stopped, and the coordinator can safely set the same offsets again. The consumer group must remain inactive throughout this phase. Do not mark the bootstrap complete until all partition offsets have been initialized successfully.
+
 
 For an individual missing account, `GetAccount` provides a point lookup and is not a replacement for the full snapshot protocol. The caller must still verify that the returned `customer_id` matches the authenticated JWT customer ID before returning account data.
 
