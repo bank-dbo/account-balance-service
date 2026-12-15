@@ -29,17 +29,14 @@ public class AccountSnapshotPagePersistenceService {
     private final AccountProjectionService projectionService;
 
     @Transactional
-    public void applyPage(String snapshotId, String nextPageToken, List<AccountSnapshotItem> items) {
-        AccountSyncStateEntity syncState = syncStateRepository.findTopBySyncNameOrderByStartedAtDesc(SYNC_NAME)
-                .orElseThrow(() -> new IllegalStateException("Account sync state was not found"));
+    public void applyPage(
+            UUID generationId, String snapshotId, String nextPageToken, List<AccountSnapshotItem> items) {
+        AccountSyncStateEntity syncState = syncStateRepository.findBySyncNameAndGenerationId(SYNC_NAME, generationId)
+                .orElseThrow(() -> new IllegalStateException("Account sync state was not found for generation "
+                        + generationId));
 
         if (!SNAPSHOT_LOADING.equals(syncState.getStatus()) || !snapshotId.equals(syncState.getSnapshotId())) {
-            throw new IllegalStateException("Snapshot page does not match the active bootstrap");
-        }
-
-        UUID generationId = syncState.getGenerationId();
-        if (generationId == null) {
-            throw new IllegalStateException("Snapshot sync state has no projection generation");
+            throw new IllegalStateException("Snapshot page does not match the requested generation bootstrap");
         }
 
         for (AccountSnapshotItem item : items) {
