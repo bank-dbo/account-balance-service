@@ -2,7 +2,6 @@ package ru.arman.account.service;
 
 import java.time.Instant;
 import java.util.HashMap;
-import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -13,7 +12,6 @@ import lombok.extern.slf4j.Slf4j;
 import org.apache.kafka.clients.admin.AdminClient;
 import org.apache.kafka.clients.admin.ConsumerGroupDescription;
 import org.apache.kafka.clients.admin.ConsumerGroupState;
-import org.apache.kafka.clients.admin.ListOffsetsResult.ListOffsetsResultInfo;
 import org.apache.kafka.clients.consumer.OffsetAndMetadata;
 import org.apache.kafka.common.TopicPartition;
 import org.springframework.beans.factory.annotation.Value;
@@ -35,6 +33,7 @@ public class AccountKafkaOffsetInitializationService {
     private final AdminClient adminClient;
     private final AccountSyncStateRepository syncStateRepository;
     private final AccountSyncPartitionStateRepository partitionStateRepository;
+    private final AccountKafkaOffsetStatePersistenceService offsetStatePersistenceService;
 
     @Value("${spring.kafka.consumer.group-id}")
     private String consumerGroupId;
@@ -77,7 +76,7 @@ public class AccountKafkaOffsetInitializationService {
                     + consumerGroupId + "'", exception);
         }
 
-        markOffsetsInitialized();
+        offsetStatePersistenceService.markOffsetsInitialized();
         log.info("Initialized {} Kafka partition offsets for consumer group '{}'",
                 offsets.size(), consumerGroupId);
     }
@@ -125,21 +124,4 @@ public class AccountKafkaOffsetInitializationService {
         }
     }
 
-    @Transactional
-    protected void markOffsetsInitialized() {
-        List<AccountSyncPartitionStateEntity> partitions = partitionStateRepository.findAll().stream()
-                .filter(state -> SYNC_NAME.equals(state.getId().getSyncName()))
-                .toList();
-        partitions.forEach(partition -> partition.setOffsetInitialized(true));
-        partitionStateRepository.saveAll(partitions);
-
-        AccountSyncStateEntity syncState = syncStateRepository.findById(SYNC_NAME)
-                .orElseThrow(() -> new IllegalStateException("Account sync state was not found"));
-        if (partitions.stream().anyMatch(partition -> !partition.isOffsetInitialized())) {
-            throw new IllegalStateException("Not all Kafka partition offsets were initialized");
-        }
-        syncState.setStatus(COMPLETED);
-        syncState.setCompletedAt(Instant.now());
-        syncStateRepository.save(syncState);
-    }
 }
