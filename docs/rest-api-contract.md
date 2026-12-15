@@ -1,4 +1,4 @@
-# REST API contract (initial)
+# REST API contract
 
 Base path: `/api/v1`
 
@@ -6,25 +6,15 @@ All endpoints require an authenticated JWT. The customer identifier is read from
 
 ## GET /accounts
 
-Returns accounts belonging to the authenticated customer from the PostgreSQL projection.
-
-Initial response: `200 OK` with an array of account summaries. An empty array is valid when no accounts have been synchronized yet. This endpoint does not fan out to ABS for every list request; initial/full synchronization is a separate process.
+Returns accounts belonging to the authenticated customer from the PostgreSQL projection. An empty array is valid when no accounts have been synchronized yet.
 
 ## GET /accounts/{accountId}
 
-1. Validate UUID path parameter.
-2. Find the account by both `account_id` and JWT `customerId`.
-3. If present, return the local projection.
-4. If absent, call ABS gRPC `GetAccountSnapshot`.
-5. If ABS returns no account, return `404`.
-6. If ABS returns an account owned by another customer, return the same `404`.
-7. If owned by the authenticated customer, persist only if the incoming ABS version is newer, then return the projection.
-
-ABS timeout/unavailability with no local record returns `503`. A local record may be served only with its synchronization timestamp and freshness explicitly represented.
+Returns an account only when both `account_id` and JWT `customerId` match the local projection. Unknown and foreign accounts both return `404` to avoid disclosing account existence.
 
 ## GET /accounts/{accountId}/balance
 
-Uses the same ownership and missing-account rules. Balance fields are read from the local projection and are never calculated from transaction deltas in this service.
+Returns the balance projection for an account owned by the authenticated customer. Unknown account or missing balance projection returns `404`.
 
 ## Account balance response fields
 
@@ -35,15 +25,18 @@ Uses the same ownership and missing-account rules. Balance fields are read from 
 - `blockedAmount`
 - `balanceVersion`
 - `lastUpdatedAt`
-- `dataSource` (initially `LOCAL_PROJECTION`)
+- `dataSource` (currently `LOCAL_PROJECTION`)
 
-The available balance is supplied by ABS. This service does not derive it as current balance minus blocked amount because ABS may apply additional product-specific rules.
+The available balance is supplied by ABS. This service does not derive it as current balance minus blocked amount.
+
+## Planned ABS gRPC fallback
+
+The current REST implementation reads only the local projection. The gRPC lookup for an account missing from PostgreSQL will be added together with the ABS Protobuf contract. When implemented, it must verify the ABS owner against the JWT customer ID before persisting or returning the snapshot.
 
 ## Error mapping
 
 - `400` — malformed UUID or invalid request.
 - `401` — missing/invalid authentication.
-- `404` — account absent or not owned by authenticated customer.
-- `503` — ABS unavailable and no local projection can satisfy the request.
-
-This is the initial contract; exact DTOs and gRPC error mapping will be finalized alongside the ABS protobuf contract.
+- `403` — authenticated token lacks a valid `customerId` claim.
+- `404` — account absent, foreign, or balance projection absent.
+- `503` — reserved for ABS unavailable after gRPC fallback is implemented.
