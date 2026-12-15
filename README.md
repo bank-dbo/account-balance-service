@@ -216,7 +216,7 @@ Only one building generation is allowed. A failed generation remains isolated an
 
 If the snapshot token expires, both `account_sync_state` and `projection_generation` are atomically marked `SNAPSHOT_EXPIRED`. The operator must fail that generation and create a new one; the active generation continues serving requests throughout this process. A retry of `/start` for the expired generation reports `SNAPSHOT_EXPIRED` and does not request another snapshot under the same generation ID.
 
-Snapshot descriptor and page cursor are mirrored on `projection_generation`; the cursor and applied page contents are committed in the same transaction. The generation's `completed_at` is set only after the snapshot pages are applied and the initial Kafka consumer offsets are initialized.
+The DBO uses the generation UUID as `BeginAccountSnapshotRequest.request_id`. ABS must treat this as an idempotency key and return the same immutable snapshot descriptor for retries, including when the original RPC timed out after ABS created the snapshot. A replacement generation uses a new request ID. Snapshot descriptor and page cursor are mirrored on `projection_generation`; the cursor and applied page contents are committed in the same transaction. The generation's `completed_at` is set only after the snapshot pages are applied and the initial Kafka consumer offsets are initialized.
 
 ### Projection generation activation
 
