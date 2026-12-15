@@ -9,11 +9,13 @@ import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import ru.arman.account.entity.AccountSyncPartitionStateEntity;
+import ru.arman.account.entity.AccountSyncStateEntity;
 import ru.arman.account.entity.ProjectionControlEntity;
 import ru.arman.account.entity.ProjectionGenerationEntity;
 import ru.arman.account.entity.ProjectionGenerationPartitionProgressEntity;
 import ru.arman.account.entity.ProjectionGenerationPartitionProgressId;
 import ru.arman.account.repository.AccountSyncPartitionStateRepository;
+import ru.arman.account.repository.AccountSyncStateRepository;
 import ru.arman.account.repository.ProjectionControlRepository;
 import ru.arman.account.repository.ProjectionGenerationPartitionProgressRepository;
 import ru.arman.account.repository.ProjectionGenerationRepository;
@@ -26,10 +28,14 @@ public class ProjectionGenerationActivationPersistenceService {
     private static final String READY_TO_ACTIVATE = "READY_TO_ACTIVATE";
     private static final String ACTIVE = "ACTIVE";
     private static final String RETIRED = "RETIRED";
+    private static final String SNAPSHOT_EXPIRED = "SNAPSHOT_EXPIRED";
+    private static final UUID INITIAL_GENERATION_ID =
+            UUID.fromString("00000000-0000-0000-0000-000000000001");
 
     private final ProjectionControlRepository controlRepository;
     private final ProjectionGenerationRepository generationRepository;
     private final AccountSyncPartitionStateRepository syncPartitionRepository;
+    private final AccountSyncStateRepository syncStateRepository;
     private final ProjectionGenerationPartitionProgressRepository progressRepository;
     private final ProjectionReadinessService readinessService;
 
@@ -61,7 +67,15 @@ public class ProjectionGenerationActivationPersistenceService {
         }
 
         readinessService.assertReady(buildingGenerationId);
-        assertBuildingProgressIsNotBehind(previousGenerationId, buildingGenerationId);
+        AccountSyncStateEntity previousSync = syncStateRepository
+                .findBySyncNameAndGenerationId(SYNC_NAME, previousGenerationId).orElse(null);
+        boolean replacingExpiredInitialSnapshot = INITIAL_GENERATION_ID.equals(previousGenerationId)
+                && previous.getActivatedAt() == null
+                && previousSync != null
+                && SNAPSHOT_EXPIRED.equals(previousSync.getStatus());
+        if (!replacingExpiredInitialSnapshot) {
+            assertBuildingProgressIsNotBehind(previousGenerationId, buildingGenerationId);
+        }
 
         Instant activatedAt = Instant.now();
         previous.setStatus(RETIRED);
