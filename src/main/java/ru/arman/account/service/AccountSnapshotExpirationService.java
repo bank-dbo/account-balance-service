@@ -18,7 +18,7 @@ public class AccountSnapshotExpirationService {
 
     @Transactional
     public void markExpired(String snapshotId, String reason) {
-        AccountSyncStateEntity syncState = syncStateRepository.findById(SYNC_NAME)
+        AccountSyncStateEntity syncState = syncStateRepository.findTopBySyncNameOrderByStartedAtDesc(SYNC_NAME)
                 .orElseThrow(() -> new IllegalStateException("Account sync state was not found"));
 
         if (!SNAPSHOT_LOADING.equals(syncState.getStatus())
