@@ -84,7 +84,6 @@ public class ProjectionGenerationService {
         }
 
         generation.setStatus("CATCHING_UP");
-        generation.setCompletedAt(Instant.now());
         generationRepository.save(generation);
     }
 
