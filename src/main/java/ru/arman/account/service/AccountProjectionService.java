@@ -16,6 +16,7 @@ import ru.arman.account.repository.AccountBalanceRepository;
 import ru.arman.account.repository.AccountRepository;
 import ru.arman.account.repository.ProcessedEventRepository;
 import ru.arman.account.repository.ProjectionControlRepository;
+import ru.arman.account.repository.ProjectionGenerationPartitionProgressRepository;
 
 @Service
 @RequiredArgsConstructor
@@ -28,14 +29,32 @@ public class AccountProjectionService {
     private final AccountBalanceRepository balanceRepository;
     private final ProcessedEventRepository processedEventRepository;
     private final ProjectionControlRepository projectionControlRepository;
+    private final ProjectionGenerationPartitionProgressRepository progressRepository;
 
     @Transactional
     public void applyAccountSnapshot(AccountSnapshotEvent event) {
-        applyAccountSnapshot(event, activeGenerationId());
+        applyAccountSnapshotInternal(event, activeGenerationId(), null);
     }
 
     @Transactional
     public void applyAccountSnapshot(AccountSnapshotEvent event, UUID generationId) {
+        applyAccountSnapshotInternal(event, generationId, null);
+    }
+
+    @Transactional
+    public void applyAccountSnapshot(
+            AccountSnapshotEvent event, String topic, int partition, long offset) {
+        applyAccountSnapshotInternal(event, activeGenerationId(), new KafkaPosition(topic, partition, offset));
+    }
+
+    @Transactional
+    public void applyAccountSnapshot(
+            AccountSnapshotEvent event, UUID generationId, String topic, int partition, long offset) {
+        applyAccountSnapshotInternal(event, generationId, new KafkaPosition(topic, partition, offset));
+    }
+
+    private void applyAccountSnapshotInternal(
+            AccountSnapshotEvent event, UUID generationId, KafkaPosition kafkaPosition) {
         validateAccountEvent(event);
         requireGenerationId(generationId);
 
@@ -63,15 +82,33 @@ public class AccountProjectionService {
         }
 
         markProcessed(event.eventId(), generationId);
+        advanceProgress(generationId, kafkaPosition);
     }
 
     @Transactional
     public void applyBalanceSnapshot(AccountBalanceSnapshotEvent event) {
-        applyBalanceSnapshot(event, activeGenerationId());
+        applyBalanceSnapshotInternal(event, activeGenerationId(), null);
     }
 
     @Transactional
     public void applyBalanceSnapshot(AccountBalanceSnapshotEvent event, UUID generationId) {
+        applyBalanceSnapshotInternal(event, generationId, null);
+    }
+
+    @Transactional
+    public void applyBalanceSnapshot(
+            AccountBalanceSnapshotEvent event, String topic, int partition, long offset) {
+        applyBalanceSnapshotInternal(event, activeGenerationId(), new KafkaPosition(topic, partition, offset));
+    }
+
+    @Transactional
+    public void applyBalanceSnapshot(
+            AccountBalanceSnapshotEvent event, UUID generationId, String topic, int partition, long offset) {
+        applyBalanceSnapshotInternal(event, generationId, new KafkaPosition(topic, partition, offset));
+    }
+
+    private void applyBalanceSnapshotInternal(
+            AccountBalanceSnapshotEvent event, UUID generationId, KafkaPosition kafkaPosition) {
         validateBalanceEvent(event);
         requireGenerationId(generationId);
 
@@ -98,6 +135,7 @@ public class AccountProjectionService {
         }
 
         markProcessed(event.eventId(), generationId);
+        advanceProgress(generationId, kafkaPosition);
     }
 
     private UUID activeGenerationId() {
@@ -128,6 +166,29 @@ public class AccountProjectionService {
         processedEventRepository.save(processedEvent);
     }
 
+    private void advanceProgress(UUID generationId, KafkaPosition position) {
+        if (position == null) {
+            return;
+        }
+
+        int updated = progressRepository.advanceProgress(
+                generationId,
+                position.topic(),
+                position.partition(),
+                Math.addExact(position.offset(), 1)
+        );
+        if (updated != 1) {
+            throw new IllegalStateException("Kafka partition progress was not initialized for generation "
+                    + generationId + ", topic " + position.topic() + ", partition " + position.partition());
+        }
+    }
+
+    private void validateKafkaPosition(String topic, int partition, long offset) {
+        if (topic == null || topic.isBlank() || partition < 0 || offset < 0) {
+            throw new IllegalArgumentException("Invalid Kafka record position");
+        }
+    }
+
     private void validateAccountEvent(AccountSnapshotEvent event) {
         if (event == null || !"ACCOUNT_SNAPSHOT".equals(event.eventType()) || event.eventId() == null
                 || event.accountId() == null || event.customerId() == null
@@ -156,5 +217,13 @@ public class AccountProjectionService {
 
     private boolean isBlank(String value) {
         return value == null || value.isBlank();
+    }
+
+    private record KafkaPosition(String topic, int partition, long offset) {
+        private KafkaPosition {
+            if (topic == null || topic.isBlank() || partition < 0 || offset < 0) {
+                throw new IllegalArgumentException("Invalid Kafka record position");
+            }
+        }
     }
 }
