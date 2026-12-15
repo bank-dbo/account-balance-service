@@ -83,6 +83,8 @@ Kafka failure handling:
 - invalid event contracts (`IllegalArgumentException`) and deserialization failures are not retried and are sent directly to the dead-letter topic;
 - the dead-letter topic defaults to `account-state-updates.DLT` and can be overridden with `ACCOUNT_STATE_UPDATES_DLT_TOPIC`;
 - the DLT producer preserves original bytes for deserialization failures and writes successfully deserialized JSON payloads as JSON;
+- before publishing a recovered record to DLT, the error handler stores its source topic, partition, offset, exception and an `UNRESOLVED` marker for every currently active or in-progress projection generation. This deliberately conservative association also covers deserialization failures that happen before the listener can identify a generation;
+- a DLT failure remains unresolved until an explicit controlled replay/resolution workflow records its outcome. No such automatic resolution is performed yet;
 - the DLT topic must be provisioned with at least the same number of partitions as the source topic. DLT messages are retained for investigation and controlled replay; the service does not automatically consume them.
 
 Events are full snapshots, not deltas. A balance event never changes account metadata, and an account event never changes the balance.
@@ -96,9 +98,10 @@ Projection data is generation-scoped from the initial database schema:
 - The initial schema seeds one active generation (`00000000-0000-0000-0000-000000000001`) and points `projection_control.active_generation_id` to it.
 - `accounts` and `account_balances` use the composite primary key `(generation_id, account_id)`; the balance row has a matching composite foreign key to its account.
 - `processed_events` includes `generation_id` in its primary key, so an event can be processed independently by different projection generations.
-- `projection_generation_partition_progress` stores a per-generation, per-topic, per-partition exclusive progress position. Its initial value comes from the snapshot watermark; Kafka event handling advances it to the offset immediately after the successfully handled record.
+- `projection_generation_partition_progress` stores a per-generation, per-topic, per-partition exclusive progress position.
+- `projection_generation_dlt_failure` stores generation-scoped unresolved DLT records keyed by source topic, partition and offset. A record is associated with all active/in-progress generations because the shared topic is consumed by independent groups and deserialization may fail before listener invocation. Its initial value comes from the snapshot watermark; Kafka event handling advances it to the offset immediately after the successfully handled record.
 - Projection changes, the processed-event marker, and partition progress are committed in the same PostgreSQL transaction. Kafka acknowledges the record only after the listener method returns successfully.
-- Partition progress is a high-water mark, not by itself proof that every earlier record was applied: a record recovered to DLT can be followed by later successful records. Activation readiness must therefore also verify that no unresolved generation-relevant DLT failures exist.
+- Partition progress is a high-water mark, not by itself proof that every earlier record was applied: a record recovered to DLT can be followed by later successful records. Activation readiness must therefore also verify that no unresolved generation-relevant DLT failures exist. DLT failure persistence is now wired into the error handler; a controlled resolution/replay workflow and readiness gate are still pending.
 - REST reads and the primary Kafka consumer resolve the active generation through `projection_control`. Snapshot page writes receive an explicit generation ID. The current static building listener resolves `building_generation_id` for each record; a later listener-lifecycle step will replace this with a container permanently bound to one generation.
 
 The generation registry permits at most one active generation and at most one in-progress generation. Lifecycle statuses are `BUILDING`, `SNAPSHOT_LOADING`, `SNAPSHOT_EXPIRED`, `CATCHING_UP`, `READY_TO_ACTIVATE`, `ACTIVE`, `RETIRED`, and `FAILED`.
