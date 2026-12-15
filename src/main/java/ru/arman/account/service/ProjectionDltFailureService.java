@@ -1,5 +1,6 @@
 package ru.arman.account.service;
 
+import java.time.Instant;
 import java.util.List;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -51,6 +52,7 @@ public class ProjectionDltFailureService {
             failure.setExceptionType(truncate(exceptionType, 500));
             failure.setExceptionMessage(truncate(exceptionMessage, 4000));
             failure.setStatus(UNRESOLVED);
+            failure.setLastSeenAt(Instant.now());
             failureRepository.save(failure);
 
             log.warn(
