@@ -1,0 +1,101 @@
+syntax = "proto3";
+
+package ru.arman.account.v1;
+
+option java_multiple_files = true;
+option java_package = "ru.arman.account.grpc.v1";
+option java_outer_classname = "AccountBalanceSyncProto";
+
+import "google/protobuf/timestamp.proto";
+
+// ABS is the system of record. This API exposes read-only account state
+// for the DBO account-balance-service projection.
+service AccountBalanceSyncService {
+  // Returns the current state of one account. ABS must return NOT_FOUND
+  // when the account does not exist.
+  rpc GetAccount(GetAccountRequest) returns (GetAccountResponse);
+
+  // Creates an immutable, point-in-time snapshot and returns the Kafka
+  // offsets from which the consumer must continue processing.
+  rpc BeginAccountSnapshot(BeginAccountSnapshotRequest)
+      returns (BeginAccountSnapshotResponse);
+
+  // Reads a page from the immutable snapshot created by BeginAccountSnapshot.
+  rpc GetAccountSnapshotPage(GetAccountSnapshotPageRequest)
+      returns (GetAccountSnapshotPageResponse);
+}
+
+message GetAccountRequest {
+  string account_id = 1;
+}
+
+message GetAccountResponse {
+  AccountSnapshot account = 1;
+  // May be absent if ABS has not produced an initial balance for the account.
+  BalanceSnapshot balance = 2;
+}
+
+message BeginAccountSnapshotRequest {
+  // Optional opaque filter/cursor for future scoped snapshots.
+  // Empty means all accounts visible to the integration client.
+  string scope = 1;
+}
+
+message BeginAccountSnapshotResponse {
+  string snapshot_id = 1;
+  // Opaque token identifying the immutable snapshot on the ABS side.
+  string snapshot_token = 2;
+  google.protobuf.Timestamp created_at = 3;
+  google.protobuf.Timestamp expires_at = 4;
+  string kafka_topic = 5;
+  // For each partition, the snapshot contains all state represented by
+  // records with offsets strictly less than next_offset_exclusive.
+  repeated KafkaPartitionWatermark partition_watermarks = 6;
+}
+
+message KafkaPartitionWatermark {
+  int32 partition = 1;
+  int64 next_offset_exclusive = 2;
+}
+
+message GetAccountSnapshotPageRequest {
+  string snapshot_token = 1;
+  // Empty on the first page; otherwise the opaque token from the previous page.
+  string page_token = 2;
+  int32 page_size = 3;
+}
+
+message GetAccountSnapshotPageResponse {
+  string snapshot_id = 1;
+  repeated AccountSnapshotItem items = 2;
+  // Empty means that the snapshot has been fully read.
+  string next_page_token = 3;
+}
+
+message AccountSnapshotItem {
+  AccountSnapshot account = 1;
+  BalanceSnapshot balance = 2;
+}
+
+message AccountSnapshot {
+  string account_id = 1;
+  string customer_id = 2;
+  string account_number_masked = 3;
+  string account_type = 4;
+  string currency = 5;
+  string status = 6;
+  google.protobuf.Timestamp opened_at = 7;
+  google.protobuf.Timestamp closed_at = 8;
+  int64 account_version = 9;
+  google.protobuf.Timestamp occurred_at = 10;
+}
+
+message BalanceSnapshot {
+  string account_id = 1;
+  // Decimal strings preserve NUMERIC(19,4) precision without float conversion.
+  string current_balance = 2;
+  string available_balance = 3;
+  string blocked_amount = 4;
+  int64 balance_version = 5;
+  google.protobuf.Timestamp occurred_at = 6;
+}
