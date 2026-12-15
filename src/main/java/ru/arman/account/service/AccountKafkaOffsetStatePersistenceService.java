@@ -8,8 +8,11 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import ru.arman.account.entity.AccountSyncPartitionStateEntity;
 import ru.arman.account.entity.AccountSyncStateEntity;
+import ru.arman.account.entity.ProjectionGenerationPartitionProgressEntity;
+import ru.arman.account.entity.ProjectionGenerationPartitionProgressId;
 import ru.arman.account.repository.AccountSyncPartitionStateRepository;
 import ru.arman.account.repository.AccountSyncStateRepository;
+import ru.arman.account.repository.ProjectionGenerationPartitionProgressRepository;
 
 @Service
 @RequiredArgsConstructor
@@ -19,6 +22,7 @@ public class AccountKafkaOffsetStatePersistenceService {
 
     private final AccountSyncStateRepository syncStateRepository;
     private final AccountSyncPartitionStateRepository partitionStateRepository;
+    private final ProjectionGenerationPartitionProgressRepository progressRepository;
 
     @Transactional
     public void markOffsetsInitialized(UUID generationId) {
@@ -30,7 +34,24 @@ public class AccountKafkaOffsetStatePersistenceService {
             throw new IllegalStateException("No Kafka partition offsets were initialized");
         }
 
-        partitions.forEach(partition -> partition.setOffsetInitialized(true));
+        partitions.forEach(partition -> {
+            partition.setOffsetInitialized(true);
+
+            ProjectionGenerationPartitionProgressId progressId = new ProjectionGenerationPartitionProgressId(
+                    generationId,
+                    partition.getId().getTopic(),
+                    partition.getId().getPartitionId()
+            );
+            ProjectionGenerationPartitionProgressEntity progress = progressRepository.findById(progressId)
+                    .orElseGet(() -> {
+                        ProjectionGenerationPartitionProgressEntity entity =
+                                new ProjectionGenerationPartitionProgressEntity();
+                        entity.setId(progressId);
+                        return entity;
+                    });
+            progress.setNextOffsetToProcess(partition.getNextOffsetExclusive());
+            progressRepository.save(progress);
+        });
         partitionStateRepository.saveAll(partitions);
 
         AccountSyncStateEntity syncState = syncStateRepository.findBySyncNameAndGenerationId(SYNC_NAME, generationId)
