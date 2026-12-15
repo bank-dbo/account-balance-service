@@ -73,6 +73,23 @@ public class AccountSyncBootstrapCoordinator implements ApplicationRunner {
 
         containerManager.start(activeGenerationId, false);
 
+        startBuildingGeneration(buildingGenerationId);
+    }
+
+    public synchronized String startBuildingGeneration(UUID buildingGenerationId) {
+        ProjectionControlEntity control = projectionControlRepository.findById(CONTROL_KEY)
+                .orElseThrow(() -> new IllegalStateException("Projection control record was not initialized"));
+        UUID activeGenerationId = control.getActiveGenerationId();
+        if (activeGenerationId == null || !buildingGenerationId.equals(control.getBuildingGenerationId())) {
+            throw new IllegalStateException("Requested generation is not the current building generation");
+        }
+
+        AccountSyncStateEntity activeState = syncState(activeGenerationId);
+        if (!COMPLETED_STATUS.equals(activeState.getStatus())) {
+            throw new IllegalStateException("Active projection generation is not fully synchronized");
+        }
+        containerManager.start(activeGenerationId, false);
+
         String buildingGroupId = containerManager.consumerGroupId(buildingGenerationId);
         bootstrapGeneration(buildingGenerationId, buildingGroupId);
 
@@ -80,7 +97,7 @@ public class AccountSyncBootstrapCoordinator implements ApplicationRunner {
         if (!COMPLETED_STATUS.equals(buildingState.getStatus())) {
             log.warn("Building generation '{}' has sync status '{}'; its Kafka container remains stopped",
                     buildingGenerationId, buildingState.getStatus());
-            return;
+            return buildingState.getStatus();
         }
 
         String generationStatus = generationRepository.findById(buildingGenerationId)
@@ -99,6 +116,7 @@ public class AccountSyncBootstrapCoordinator implements ApplicationRunner {
         containerManager.start(buildingGenerationId, true);
         log.info("Building generation '{}' is running with status '{}' and consumer group '{}'",
                 buildingGenerationId, generationStatus, buildingGroupId);
+        return generationStatus;
     }
 
     private void bootstrapGeneration(UUID generationId, String targetConsumerGroupId) {
