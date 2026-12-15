@@ -16,12 +16,12 @@ import org.springframework.stereotype.Component;
 @Slf4j
 @Component
 public class ProjectionGenerationKafkaContainerManager {
-    private final ConsumerFactory<String, JsonNode> consumerFactory;
+    private final ConsumerFactory<Object, Object> consumerFactory;
     private final DefaultErrorHandler errorHandler;
     private final AccountProjectionEventConsumer eventConsumer;
     private final String topic;
     private final String groupPrefix;
-    private final ConcurrentMap<UUID, ConcurrentMessageListenerContainer<String, JsonNode>> containers =
+    private final ConcurrentMap<UUID, ConcurrentMessageListenerContainer<Object, Object>> containers =
             new ConcurrentHashMap<>();
 
     public ProjectionGenerationKafkaContainerManager(
@@ -58,8 +58,8 @@ public class ProjectionGenerationKafkaContainerManager {
             ContainerProperties properties = new ContainerProperties(topic);
             properties.setGroupId(groupId);
             properties.setAckMode(ContainerProperties.AckMode.RECORD);
-            properties.setMessageListener((MessageListener<String, JsonNode>)
-                    record -> eventConsumer.consume(generationId, building, record));
+            properties.setMessageListener((MessageListener<Object, Object>)
+                    record -> eventConsumer.consume(generationId, building, new org.apache.kafka.clients.consumer.ConsumerRecord<>(\n                            record.topic(), record.partition(), record.offset(),\n                            (String) record.key(), (JsonNode) record.value())));
 
             ConcurrentMessageListenerContainer<String, JsonNode> container =
                     new ConcurrentMessageListenerContainer<>(consumerFactory, properties);
