@@ -51,6 +51,8 @@ app:
       port: ${ABS_GRPC_PORT:9091}
       snapshot-page-size: ${ABS_SNAPSHOT_PAGE_SIZE:500}
   kafka:
+    consumer:
+      building-group-id: ${ACCOUNT_STATE_BUILDING_CONSUMER_GROUP_ID:account-balance-service-building}
     topics:
       account-state-updates: ${ACCOUNT_STATE_UPDATES_TOPIC:account-state-updates}
       account-state-updates-dlt: ${ACCOUNT_STATE_UPDATES_DLT_TOPIC:account-state-updates.DLT}
