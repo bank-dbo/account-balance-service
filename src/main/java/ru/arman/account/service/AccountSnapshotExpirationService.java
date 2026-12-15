@@ -43,8 +43,11 @@ public class AccountSnapshotExpirationService {
                 .orElseThrow(() -> new IllegalStateException("Account sync state was not found for generation "
                         + generationId));
 
-        if (SNAPSHOT_EXPIRED.equals(syncState.getStatus())
-                && SNAPSHOT_EXPIRED.equals(generation.getStatus())) {
+        boolean alreadyExpired = SNAPSHOT_EXPIRED.equals(syncState.getStatus())
+                && (buildingGeneration
+                ? SNAPSHOT_EXPIRED.equals(generation.getStatus())
+                : ACTIVE.equals(generation.getStatus()) && generation.getActivatedAt() == null);
+        if (alreadyExpired) {
             return;
         }
         boolean generationCanExpire = buildingGeneration
