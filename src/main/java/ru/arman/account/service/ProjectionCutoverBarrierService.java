@@ -4,8 +4,8 @@ import com.fasterxml.jackson.databind.JsonNode;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
-import java.util.UUID;
 import java.time.Instant;
+import java.util.UUID;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.apache.kafka.clients.consumer.ConsumerRecord;
@@ -15,8 +15,8 @@ import ru.arman.account.entity.AccountSyncPartitionStateEntity;
 import ru.arman.account.entity.AccountSyncStateEntity;
 import ru.arman.account.entity.ProjectionGenerationBarrierRegistrationEntity;
 import ru.arman.account.entity.ProjectionGenerationBarrierRegistrationId;
-import ru.arman.account.entity.ProjectionGenerationEntity;
 import ru.arman.account.entity.ProjectionGenerationCutoverRequestEntity;
+import ru.arman.account.entity.ProjectionGenerationEntity;
 import ru.arman.account.entity.ProjectionGenerationPartitionBarrierEntity;
 import ru.arman.account.entity.ProjectionGenerationPartitionBarrierId;
 import ru.arman.account.repository.AccountSyncPartitionStateRepository;
@@ -232,7 +232,7 @@ public class ProjectionCutoverBarrierService {
         ProjectionGenerationEntity generation = generationRepository.findById(generationId)
                 .orElseThrow(() -> new IllegalStateException("Projection generation does not exist"));
         if (!CATCHING_UP.equals(generation.getStatus())
-                && !"READY_TO_ACTIVATE".equals(generation.getStatus())) {
+                && !READY_TO_ACTIVATE.equals(generation.getStatus())) {
             throw new IllegalStateException("Cutover barrier is not accepted for generation status "
                     + generation.getStatus());
         }
