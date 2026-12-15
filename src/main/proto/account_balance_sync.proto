@@ -23,6 +23,11 @@ service AccountBalanceSyncService {
   // Reads a page from the immutable snapshot created by BeginAccountSnapshot.
   rpc GetAccountSnapshotPage(GetAccountSnapshotPageRequest)
       returns (GetAccountSnapshotPageResponse);
+
+  // Creates a cutover barrier for the supplied topic partitions. ABS must be
+  // idempotent: repeating the same cutover_request_id returns the same barrier.
+  rpc CreateCutoverBarrier(CreateCutoverBarrierRequest)
+      returns (CreateCutoverBarrierResponse);
 }
 
 message GetAccountRequest {
@@ -70,6 +75,22 @@ message GetAccountSnapshotPageResponse {
   repeated AccountSnapshotItem items = 2;
   // Empty means that the snapshot has been fully read.
   string next_page_token = 3;
+}
+
+message CreateCutoverBarrierRequest {
+  string snapshot_id = 1;
+  // DBO-generated idempotency key persisted before this RPC is called.
+  string cutover_request_id = 2;
+  string kafka_topic = 3;
+  repeated int32 expected_partitions = 4;
+}
+
+message CreateCutoverBarrierResponse {
+  string snapshot_id = 1;
+  string cutover_request_id = 2;
+  string barrier_id = 3;
+  string kafka_topic = 4;
+  repeated int32 partitions = 5;
 }
 
 message AccountSnapshotItem {
