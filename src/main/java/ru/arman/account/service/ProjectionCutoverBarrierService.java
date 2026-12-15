@@ -231,8 +231,10 @@ public class ProjectionCutoverBarrierService {
 
         ProjectionGenerationEntity generation = generationRepository.findById(generationId)
                 .orElseThrow(() -> new IllegalStateException("Projection generation does not exist"));
-        if (!CATCHING_UP.equals(generation.getStatus())) {
-            throw new IllegalStateException("Cutover barrier is only accepted while generation is CATCHING_UP");
+        if (!CATCHING_UP.equals(generation.getStatus())
+                && !"READY_TO_ACTIVATE".equals(generation.getStatus())) {
+            throw new IllegalStateException("Cutover barrier is not accepted for generation status "
+                    + generation.getStatus());
         }
 
         AccountSyncStateEntity syncState = syncStateRepository
@@ -263,6 +265,9 @@ public class ProjectionCutoverBarrierService {
                 return;
             }
             throw new IllegalStateException("A different cutover barrier was already recorded for this partition");
+        }
+        if (!CATCHING_UP.equals(generation.getStatus())) {
+            throw new IllegalStateException("A new cutover barrier cannot be recorded after readiness");
         }
 
         ProjectionGenerationPartitionBarrierEntity acknowledgment =
