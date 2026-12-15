@@ -31,8 +31,14 @@ public class AccountProjectionService {
 
     @Transactional
     public void applyAccountSnapshot(AccountSnapshotEvent event) {
+        applyAccountSnapshot(event, activeGenerationId());
+    }
+
+    @Transactional
+    public void applyAccountSnapshot(AccountSnapshotEvent event, UUID generationId) {
         validateAccountEvent(event);
-        UUID generationId = activeGenerationId();
+        requireGenerationId(generationId);
+
         if (isAlreadyProcessed(event.eventId(), generationId)) {
             return;
         }
@@ -61,8 +67,14 @@ public class AccountProjectionService {
 
     @Transactional
     public void applyBalanceSnapshot(AccountBalanceSnapshotEvent event) {
+        applyBalanceSnapshot(event, activeGenerationId());
+    }
+
+    @Transactional
+    public void applyBalanceSnapshot(AccountBalanceSnapshotEvent event, UUID generationId) {
         validateBalanceEvent(event);
-        UUID generationId = activeGenerationId();
+        requireGenerationId(generationId);
+
         if (isAlreadyProcessed(event.eventId(), generationId)) {
             return;
         }
@@ -95,6 +107,12 @@ public class AccountProjectionService {
             throw new IllegalStateException("Active projection generation is not configured");
         }
         return control.getActiveGenerationId();
+    }
+
+    private void requireGenerationId(UUID generationId) {
+        if (generationId == null) {
+            throw new IllegalArgumentException("Projection generation ID must not be null");
+        }
     }
 
     private boolean isAlreadyProcessed(UUID eventId, UUID generationId) {
