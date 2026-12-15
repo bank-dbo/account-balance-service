@@ -14,8 +14,8 @@ Read-only account and balance projection for the DBO platform.
 ## Read API
 
 - `GET /api/v1/accounts` — list the authenticated customer's accounts.
-- `GET /api/v1/accounts/{accountId}` — read the local projection; on a PostgreSQL miss, fetch a snapshot from ABS over gRPC, verify ownership, persist, and return it.
-- `GET /api/v1/accounts/{accountId}/balance` — read the local balance projection; if the account is unknown, resolve it through ABS over gRPC.
+- `GET /api/v1/accounts/{accountId}` — currently reads the local projection; the ABS gRPC fallback for a PostgreSQL miss is planned.
+- `GET /api/v1/accounts/{accountId}/balance` — currently reads the local balance projection; missing-account resolution through ABS gRPC is planned.
 
 A gRPC fallback must verify the ABS owner against the JWT customer ID. Return 404 for both unknown and foreign accounts to avoid disclosing account existence.
 
