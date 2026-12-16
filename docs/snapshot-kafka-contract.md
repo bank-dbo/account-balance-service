@@ -51,6 +51,31 @@ Live events on `account-state-updates` use `accountId` as the Kafka key. ABS mus
 
 A block or unblock operation that changes any monetary field must produce a `BALANCE_SNAPSHOT` with a `balanceVersion` greater than the previous balance state. If the operation also changes account metadata such as `status`, ABS must additionally publish an `ACCOUNT_SNAPSHOT` with a greater `accountVersion`. The two version counters are independent; one must not be used as a substitute for the other.
 
+Restrictions are published as full-set events using `eventType=ACCOUNT_RESTRICTIONS_SNAPSHOT`:
+
+```json
+{
+  "eventType": "ACCOUNT_RESTRICTIONS_SNAPSHOT",
+  "eventId": "uuid",
+  "sourceSystem": "ABS",
+  "accountId": "uuid",
+  "restrictionsVersion": 12,
+  "restrictions": [
+    {
+      "restrictionId": "uuid",
+      "restrictionType": "DEBIT_RESTRICTION",
+      "reasonCode": "REASON_CODE",
+      "description": "Client-facing explanation",
+      "startedAt": "2026-12-16T10:00:00Z"
+    }
+  ],
+  "occurredAt": "2026-12-16T10:00:00Z"
+}
+```
+
+The `restrictions` array is the complete set of currently active restrictions, not a delta. Adding or changing one restriction requires publishing the entire resulting set with a higher `restrictionsVersion`. Removing one restriction requires publishing the remaining set; removing all restrictions requires `restrictions=[]`. A missing or null array is invalid and must not be interpreted as an empty set. Each restriction has a stable `restrictionId`; `description` is optional. The restrictions version is independent of account and balance versions. A lower version is stale and ignored; the same version with an identical set is an idempotent duplicate; the same version with a different set is a consistency conflict handled through retry/DLT. The event's Kafka key must equal `accountId`. ABS must not publish a non-empty restrictions set for a deleted account.
+
+
 DBO applies a balance event only when its `balanceVersion` is greater than the version stored in the projection. A lower version is stale and must not overwrite newer data. An event with the same version and identical monetary values is treated as an idempotent duplicate; the same version with different monetary values is a consistency conflict and is sent through the configured retry/DLT error handling. The same rules apply to account metadata using `accountVersion`.
 
 Consequently, if an unblock event with `balanceVersion=11` is applied before a delayed block event with `balanceVersion=10`, the delayed event cannot restore the old blocked balance. Kafka partition ordering by `accountId` is useful, but version checks remain mandatory because retries, replays, and recovery can cause old records to be encountered again.
