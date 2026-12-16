@@ -14,6 +14,7 @@ import org.apache.kafka.clients.consumer.Consumer;
 import org.apache.kafka.clients.consumer.ConsumerRecord;
 import org.apache.kafka.common.TopicPartition;
 import org.springframework.beans.factory.annotation.Value;
+import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.kafka.core.ConsumerFactory;
 import org.springframework.kafka.listener.ConcurrentMessageListenerContainer;
 import org.springframework.kafka.listener.ConsumerAwareRebalanceListener;
@@ -40,7 +41,7 @@ public class SnapshotControlKafkaContainerManager {
 
     public SnapshotControlKafkaContainerManager(
             ConsumerFactory<Object, Object> consumerFactory,
-            DefaultErrorHandler errorHandler,
+            @Qualifier("snapshotControlErrorHandler") DefaultErrorHandler errorHandler,
             SnapshotControlMessageHandler messageHandler,
             ProjectionGenerationPartitionProgressRepository progressRepository,
             @Value("${app.kafka.topics.account-state-snapshot-control:account-state-snapshot-control}") String topic,
