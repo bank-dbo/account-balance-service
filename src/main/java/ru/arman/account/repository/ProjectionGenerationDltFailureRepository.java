@@ -3,6 +3,8 @@ package ru.arman.account.repository;
 import java.util.List;
 import java.util.UUID;
 import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.Query;
+import org.springframework.data.repository.query.Param;
 import ru.arman.account.entity.ProjectionGenerationDltFailureEntity;
 import ru.arman.account.entity.ProjectionGenerationDltFailureEntity.DltFailureId;
 
@@ -13,5 +15,22 @@ public interface ProjectionGenerationDltFailureRepository
     List<ProjectionGenerationDltFailureEntity> findAllByIdGenerationIdAndStatus(
             UUID generationId,
             String status
+    );
+
+    @Query("""
+            select count(failure)
+            from ProjectionGenerationDltFailureEntity failure
+            where failure.id.generationId = :generationId
+              and failure.id.topic = :topic
+              and failure.id.partitionId = :partitionId
+              and failure.status = :status
+              and failure.id.recordOffset < :recordOffset
+            """)
+    long countEarlierFailures(
+            @Param("generationId") UUID generationId,
+            @Param("topic") String topic,
+            @Param("partitionId") Integer partitionId,
+            @Param("status") String status,
+            @Param("recordOffset") Long recordOffset
     );
 }
