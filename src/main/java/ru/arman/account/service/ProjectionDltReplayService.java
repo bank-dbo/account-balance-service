@@ -157,11 +157,16 @@ public class ProjectionDltReplayService {
                 ? "Successfully replayed by an authorized operator"
                 : "Successfully replayed after audited payload repair " + repairId);
         ProjectionGenerationDltFailureEntity resolvedFailure = failureRepository.save(failure);
+        boolean noRemainingPartitionFailures =
+                failureRepository.countByIdGenerationIdAndIdTopicAndIdPartitionIdAndStatus(
+                        generationId, topic, partition, UNRESOLVED) == 0;
 
         TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
             @Override
             public void afterCommit() {
-                containerManager.markPartitionRecovered(generationId, topic, partition);
+                if (noRemainingPartitionFailures) {
+                    containerManager.markPartitionRecovered(generationId, topic, partition);
+                }
             }
         });
         return resolvedFailure;
