@@ -10,6 +10,7 @@ import org.apache.kafka.clients.consumer.ConsumerRecord;
 import org.springframework.stereotype.Component;
 import ru.arman.account.messaging.event.AccountBalanceSnapshotEvent;
 import ru.arman.account.messaging.event.AccountSnapshotEvent;
+import ru.arman.account.messaging.event.AccountStateSnapshotEvent;
 import ru.arman.account.messaging.event.AccountStateEvent;
 import ru.arman.account.service.AccountProjectionService;
 import ru.arman.account.service.ProjectionCutoverBarrierService;
@@ -58,6 +59,16 @@ public class AccountProjectionEventConsumer {
     private void processPayload(UUID generationId, JsonNode payload, ConsumerRecord<String, JsonNode> record) {
         if (payload == null || !payload.isObject()) {
             throw new IllegalArgumentException("Account state event must be a JSON object");
+        }
+
+        String messageType = payload.path("messageType").asText();
+        if ("ACCOUNT_STATE_SNAPSHOT".equals(messageType)) {
+            AccountStateSnapshotEvent event = objectMapper.convertValue(payload, AccountStateSnapshotEvent.class);
+            projectionService.applyAccountStateSnapshot(
+                    event, generationId, record.topic(), record.partition(), record.offset());
+            log.debug("Unified account state snapshot processed: requestId={}, snapshotId={}, eventId={}, accountId={}",
+                    event.requestId(), event.snapshotId(), event.eventId(), event.accountId());
+            return;
         }
 
         String eventType = payload.path("eventType").asText();
