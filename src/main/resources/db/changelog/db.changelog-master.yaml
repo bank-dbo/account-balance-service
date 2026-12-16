@@ -717,18 +717,12 @@ databaseChangeLog:
               - column:
                   name: end_offset_exclusive
                   type: BIGINT
-                  constraints:
-                    nullable: false
               - column:
                   name: expected_record_count
                   type: BIGINT
-                  constraints:
-                    nullable: false
               - column:
                   name: expected_checksum
                   type: VARCHAR(64)
-                  constraints:
-                    nullable: false
               - column:
                   name: actual_record_count
                   type: BIGINT
@@ -766,18 +760,34 @@ databaseChangeLog:
         - addForeignKeyConstraint:
             baseTableName: projection_snapshot_partition
             baseColumnNames: request_id
-            referencedTableName: projection_snapshot_manifest
+            referencedTableName: projection_snapshot_request
             referencedColumnNames: request_id
-            constraintName: fk_projection_snapshot_partition_manifest
+            constraintName: fk_projection_snapshot_partition_request
             onDelete: CASCADE
         - sql:
             sql: ALTER TABLE projection_snapshot_partition ADD CONSTRAINT chk_projection_snapshot_partition_partition CHECK (partition_id >= 0)
         - sql:
-            sql: ALTER TABLE projection_snapshot_partition ADD CONSTRAINT chk_projection_snapshot_partition_offsets CHECK (start_offset >= 0 AND end_offset_exclusive >= start_offset)
+            sql: ALTER TABLE projection_snapshot_partition ADD CONSTRAINT chk_projection_snapshot_partition_offsets CHECK (start_offset >= 0 AND (end_offset_exclusive IS NULL OR end_offset_exclusive >= start_offset))
         - sql:
-            sql: ALTER TABLE projection_snapshot_partition ADD CONSTRAINT chk_projection_snapshot_partition_record_count CHECK (expected_record_count >= 0 AND actual_record_count >= 0)
+            sql: ALTER TABLE projection_snapshot_partition ADD CONSTRAINT chk_projection_snapshot_partition_record_count CHECK ((expected_record_count IS NULL OR expected_record_count >= 0) AND actual_record_count >= 0)
         - sql:
-            sql: ALTER TABLE projection_snapshot_partition ADD CONSTRAINT chk_projection_snapshot_partition_checksum CHECK (expected_checksum ~ '^[0-9a-fA-F]{64}$' AND (actual_checksum IS NULL OR actual_checksum ~ '^[0-9a-fA-F]{64}$'))
+            sql: ALTER TABLE projection_snapshot_partition ADD CONSTRAINT chk_projection_snapshot_partition_checksum CHECK ((expected_checksum IS NULL OR expected_checksum ~ '^[0-9a-fA-F]{64}
+        - sql:
+            sql: ALTER TABLE projection_snapshot_partition ADD CONSTRAINT chk_projection_snapshot_partition_validation_status CHECK (validation_status IN ('PENDING', 'PROCESSING', 'VALID', 'INVALID'))
+  - include:
+      file: db/changelog/002-create-sync-tables.yaml
+  - include:
+      file: db/changelog/003-extend-account-sync-state.yaml
+  - include:
+      file: db/changelog/004-add-snapshot-expiration.yaml) AND (actual_checksum IS NULL OR actual_checksum ~ '^[0-9a-fA-F]{64}
+        - sql:
+            sql: ALTER TABLE projection_snapshot_partition ADD CONSTRAINT chk_projection_snapshot_partition_validation_status CHECK (validation_status IN ('PENDING', 'PROCESSING', 'VALID', 'INVALID'))
+  - include:
+      file: db/changelog/002-create-sync-tables.yaml
+  - include:
+      file: db/changelog/003-extend-account-sync-state.yaml
+  - include:
+      file: db/changelog/004-add-snapshot-expiration.yaml))
         - sql:
             sql: ALTER TABLE projection_snapshot_partition ADD CONSTRAINT chk_projection_snapshot_partition_validation_status CHECK (validation_status IN ('PENDING', 'PROCESSING', 'VALID', 'INVALID'))
   - include:
