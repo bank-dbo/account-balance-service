@@ -1,0 +1,17 @@
+databaseChangeLog:
+  - changeSet:
+      id: 004-add-snapshot-expiration
+      author: Arman Nurgaliev
+      changes:
+        - addColumn:
+            tableName: projection_snapshot_request
+            columns:
+              - column:
+                  name: live_start_offsets
+                  type: JSONB
+              - column:
+                  name: snapshot_data_start_offsets
+                  type: JSONB
+              - column:
+                  name: snapshot_control_start_offsets
+                  type: JSONB
