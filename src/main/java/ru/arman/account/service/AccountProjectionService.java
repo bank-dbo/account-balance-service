@@ -92,6 +92,10 @@ public class AccountProjectionService {
             throw new IllegalStateException("Conflicting account payload for the same accountVersion");
         }
 
+        if (account.isDeleted()) {
+            balanceRepository.deleteByGenerationIdAndAccountId(generationId, event.accountId());
+        }
+
         markProcessed(event.eventId(), generationId);
         advanceProgress(generationId, kafkaPosition);
     }
@@ -128,9 +132,16 @@ public class AccountProjectionService {
             return;
         }
 
-        accountRepository.findByAccountIdAndGenerationIdForUpdate(event.accountId(), generationId)
+        AccountEntity account = accountRepository.findByAccountIdAndGenerationIdForUpdate(
+                        event.accountId(), generationId)
                 .orElseThrow(() -> new IllegalStateException(
                         "Account projection is missing; balance event must be retried after account snapshot"));
+
+        if (account.isDeleted()) {
+            markProcessed(event.eventId(), generationId);
+            advanceProgress(generationId, kafkaPosition);
+            return;
+        }
 
         AccountBalanceEntity balance = balanceRepository.findByGenerationIdAndAccountId(generationId, event.accountId())
                 .orElseGet(AccountBalanceEntity::new);
@@ -205,7 +216,9 @@ public class AccountProjectionService {
             throw new IllegalStateException("Conflicting account payload for the same accountVersion");
         }
 
-        if (event.balance() != null) {
+        if (account.isDeleted()) {
+            balanceRepository.deleteByGenerationIdAndAccountId(generationId, event.accountId());
+        } else if (event.balance() != null) {
             AccountBalanceEntity balance = balanceRepository.findByGenerationIdAndAccountId(
                             generationId, event.accountId())
                     .orElseGet(AccountBalanceEntity::new);
@@ -246,6 +259,7 @@ public class AccountProjectionService {
                 || isBlank(event.account().currency()) || event.account().currency().length() != 3
                 || isBlank(event.account().status()) || event.account().status().length() > 20
                 || (event.account().deleted() != (event.account().deletedAt() != null))
+                || (event.account().deleted() && event.balance() != null)
                 || (!event.account().deleted() && event.balance() == null)) {
             throw new IllegalArgumentException("Invalid ABS account state snapshot");
         }
