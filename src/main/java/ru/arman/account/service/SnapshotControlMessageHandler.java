@@ -38,6 +38,7 @@ public class SnapshotControlMessageHandler {
     private final ProjectionGenerationRepository generationRepository;
     private final ProjectionGenerationPartitionProgressRepository progressRepository;
     private final ProjectionGenerationService generationService;
+    private final SnapshotManifestValidationService validationService;
 
     @Value("${app.kafka.topics.account-state-snapshot-data:account-state-snapshot-data}")
     private String snapshotDataTopic;
@@ -207,6 +208,9 @@ public class SnapshotControlMessageHandler {
                 throw new IllegalStateException("A different manifest already exists for request "
                         + request.getRequestId());
             }
+            for (SnapshotControlMessage.PartitionManifest item : message.partitions()) {
+                validationService.validatePartition(request.getGenerationId(), request.getRequestId(), item.partition());
+            }
             return;
         }
 
@@ -245,6 +249,9 @@ public class SnapshotControlMessageHandler {
 
         generation.setSnapshotExpiresAt(message.expiresAt());
         generationRepository.save(generation);
+        for (SnapshotControlMessage.PartitionManifest item : message.partitions()) {
+            validationService.validatePartition(request.getGenerationId(), request.getRequestId(), item.partition());
+        }
         // Completion of the control stream is not completion of snapshot loading.
         // The data consumer validates offsets, counts and checksums before advancing lifecycle.
     }
