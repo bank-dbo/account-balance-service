@@ -10,9 +10,9 @@ import org.apache.kafka.common.TopicPartition;
 import org.springframework.kafka.listener.ConsumerAwareRebalanceListener;
 import ru.arman.account.entity.ProjectionGenerationPartitionProgressId;
 import ru.arman.account.repository.ProjectionGenerationPartitionProgressRepository;
+import ru.arman.account.repository.ProjectionGenerationDltFailureRepository;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
-import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ConcurrentMap;
 import lombok.extern.slf4j.Slf4j;
@@ -32,20 +32,22 @@ public class ProjectionGenerationKafkaContainerManager {
     private final ProjectionDltErrorHandlerFactory dltErrorHandlerFactory;
     private final AccountProjectionEventConsumer eventConsumer;
     private final ProjectionGenerationPartitionProgressRepository progressRepository;
+    private final ProjectionGenerationDltFailureRepository dltFailureRepository;
+    private final ProjectionPartitionCheckpointGuard checkpointGuard;
     private final String topic;
     private final String groupPrefix;
     private final Duration stopTimeout;
     private final ConcurrentMap<UUID, ConcurrentMessageListenerContainer<Object, Object>> containers =
             new ConcurrentHashMap<>();
     private final ConcurrentMap<UUID, Boolean> buildingRoles = new ConcurrentHashMap<>();
-    private final ConcurrentMap<ProjectionGenerationPartitionProgressId, AtomicBoolean> checkpointBlocked =
-            new ConcurrentHashMap<>();
 
     public ProjectionGenerationKafkaContainerManager(
             ConsumerFactory<Object, Object> consumerFactory,
             ProjectionDltErrorHandlerFactory dltErrorHandlerFactory,
             AccountProjectionEventConsumer eventConsumer,
             ProjectionGenerationPartitionProgressRepository progressRepository,
+            ProjectionGenerationDltFailureRepository dltFailureRepository,
+            ProjectionPartitionCheckpointGuard checkpointGuard,
             @Value("${app.kafka.topics.account-state-updates:account-state-updates}") String topic,
             @Value("${app.kafka.consumer.generation-group-prefix:account-balance-service}") String groupPrefix,
             @Value("${app.kafka.consumer.stop-timeout:30s}") Duration stopTimeout
@@ -54,6 +56,8 @@ public class ProjectionGenerationKafkaContainerManager {
         this.dltErrorHandlerFactory = dltErrorHandlerFactory;
         this.eventConsumer = eventConsumer;
         this.progressRepository = progressRepository;
+        this.dltFailureRepository = dltFailureRepository;
+        this.checkpointGuard = checkpointGuard;
         this.topic = topic;
         this.groupPrefix = groupPrefix;
         this.stopTimeout = stopTimeout;
@@ -105,7 +109,11 @@ public class ProjectionGenerationKafkaContainerManager {
                                         "No persisted starting offset for generation " + generationId
                                                 + ", topic " + partition.topic()
                                                 + ", partition " + partition.partition()));
-                        checkpointBlocked.putIfAbsent(id, new AtomicBoolean(false));
+                        boolean unresolvedDlt = dltFailureRepository
+                                .countByIdGenerationIdAndIdTopicAndIdPartitionIdAndStatus(
+                                        generationId, partition.topic(), partition.partition(), "UNRESOLVED") > 0;
+                        checkpointGuard.initializeDltState(
+                                generationId, partition.topic(), partition.partition(), unresolvedDlt);
                         consumer.seek(partition, nextOffset);
                         log.info("Seeking projection consumer: generation={}, topic={}, partition={}, offset={}",
                                 generationId, partition.topic(), partition.partition(), nextOffset);
@@ -123,11 +131,11 @@ public class ProjectionGenerationKafkaContainerManager {
                 );
                 try {
                     eventConsumer.consume(generationId, building, typedRecord);
-                    checkpointBlocked.get(new ProjectionGenerationPartitionProgressId(
-                            generationId, record.topic(), record.partition())).set(false);
+                    checkpointGuard.markProcessingSucceeded(
+                            generationId, record.topic(), record.partition());
                 } catch (RuntimeException exception) {
-                    checkpointBlocked.get(new ProjectionGenerationPartitionProgressId(
-                            generationId, record.topic(), record.partition())).set(true);
+                    checkpointGuard.markProcessingFailed(
+                            generationId, record.topic(), record.partition());
                     throw exception;
                 }
             });
@@ -167,7 +175,7 @@ public class ProjectionGenerationKafkaContainerManager {
         stopContainerAndWait(generationId, container);
         containers.remove(generationId, container);
         buildingRoles.remove(generationId);
-        checkpointBlocked.keySet().removeIf(id -> generationId.equals(id.getGenerationId()));
+        checkpointGuard.clearTransientFailures(generationId);
         log.info("Stopped projection Kafka container: generation={}", generationId);
     }
 
@@ -195,19 +203,12 @@ public class ProjectionGenerationKafkaContainerManager {
     }
 
     public void markPartitionRecovered(UUID generationId, String topic, int partition) {
-        ProjectionGenerationPartitionProgressId id =
-                new ProjectionGenerationPartitionProgressId(generationId, topic, partition);
-        AtomicBoolean blocked = checkpointBlocked.get(id);
-        if (blocked != null) {
-            blocked.set(false);
-        }
+        checkpointGuard.markDltResolved(generationId, topic, partition);
     }
 
     public boolean isSafeToCheckpoint(UUID generationId, TopicPartition partition) {
-        ProjectionGenerationPartitionProgressId id = new ProjectionGenerationPartitionProgressId(
+        return checkpointGuard.isSafeToCheckpoint(
                 generationId, partition.topic(), partition.partition());
-        AtomicBoolean blocked = checkpointBlocked.get(id);
-        return blocked != null && !blocked.get();
     }
 
     public synchronized boolean isRunning(UUID generationId) {
