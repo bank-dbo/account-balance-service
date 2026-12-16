@@ -65,7 +65,8 @@ public class SnapshotControlMessageHandler {
         }
         ProjectionSnapshotRequestEntity request =
                 requestRepository.findById(message.requestId()).orElse(null);
-        if (request != null && generationId.equals(request.getGenerationId())) {
+        if (request != null && generationId.equals(request.getGenerationId())
+                && !"FAILED".equals(request.getStatus()) && !"EXPIRED".equals(request.getStatus())) {
             validateEnvelope(message, request, record);
             switch (message.messageType()) {
                 case "SNAPSHOT_STARTED" -> handleStarted(request, message);
