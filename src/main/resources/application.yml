@@ -50,6 +50,7 @@ spring:
           audiences:
             - bank-api
 
+app:
   kafka:
     consumer:
       generation-group-prefix: ${ACCOUNT_STATE_GENERATION_CONSUMER_GROUP_PREFIX:account-balance-service}
