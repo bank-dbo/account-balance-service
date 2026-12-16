@@ -40,14 +40,15 @@ public class ProjectionConsumerIdlePositionListener {
             return;
         }
 
-        if (!containerManager.isSafeToCheckpoint(generationId)) {
-            log.debug("Skipping idle position checkpoint while a record is retrying: generation={}", generationId);
-            return;
-        }
-
         Consumer<?, ?> consumer = event.getConsumer();
         for (TopicPartition partition : event.getTopicPartitions()) {
             if (!liveUpdatesTopic.equals(partition.topic())) {
+                continue;
+            }
+
+            if (!containerManager.isSafeToCheckpoint(generationId, partition)) {
+                log.debug("Skipping idle position checkpoint while a record is retrying: generation={}, partition={}",
+                        generationId, partition.partition());
                 continue;
             }
 
