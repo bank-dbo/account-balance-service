@@ -13,6 +13,7 @@ public class ProjectionPartitionCheckpointGuard {
     public void initializeDltState(UUID generationId, String topic, int partition, boolean unresolvedDlt) {
         PartitionState state = state(generationId, topic, partition);
         state.unresolvedDlt.set(unresolvedDlt);
+        state.processingFailed.set(false);
     }
 
     public void markProcessingFailed(UUID generationId, String topic, int partition) {
@@ -24,13 +25,16 @@ public class ProjectionPartitionCheckpointGuard {
     }
 
     public void markDltUnresolved(UUID generationId, String topic, int partition) {
-        state(generationId, topic, partition).unresolvedDlt.set(true);
+        PartitionState state = state(generationId, topic, partition);
+        state.unresolvedDlt.set(true);
+        // The listener has now recovered the failed source record to DLT. The
+        // permanent DLT flag replaces the transient processing-failure flag.
+        state.processingFailed.set(false);
     }
 
     public void markDltResolved(UUID generationId, String topic, int partition) {
         PartitionState state = state(generationId, topic, partition);
         state.unresolvedDlt.set(false);
-        state.processingFailed.set(false);
     }
 
     public void clearTransientFailures(UUID generationId) {
