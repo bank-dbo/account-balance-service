@@ -1,0 +1,105 @@
+package ru.arman.account.service;
+
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.UUID;
+import java.util.concurrent.TimeUnit;
+import lombok.RequiredArgsConstructor;
+import org.apache.kafka.clients.admin.AdminClient;
+import org.apache.kafka.clients.admin.ListOffsetsOptions;
+import org.apache.kafka.clients.admin.OffsetSpec;
+import org.apache.kafka.common.TopicPartition;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+import ru.arman.account.entity.ProjectionGenerationPartitionProgressEntity;
+import ru.arman.account.entity.ProjectionGenerationPartitionProgressId;
+import ru.arman.account.entity.ProjectionSnapshotRequestEntity;
+import ru.arman.account.repository.ProjectionGenerationPartitionProgressRepository;
+import ru.arman.account.repository.ProjectionSnapshotRequestRepository;
+
+@Service
+@RequiredArgsConstructor
+public class SnapshotKafkaOffsetCaptureService {
+    private final AdminClient adminClient;
+    private final ProjectionSnapshotRequestRepository requestRepository;
+    private final ProjectionGenerationPartitionProgressRepository progressRepository;
+
+    @Value("${app.kafka.topics.account-state-updates:account-state-updates}")
+    private String liveTopic;
+
+    @Value("${app.kafka.topics.account-state-snapshot-data:account-state-snapshot-data}")
+    private String snapshotDataTopic;
+
+    @Value("${app.kafka.topics.account-state-snapshot-control:account-state-snapshot-control}")
+    private String snapshotControlTopic;
+
+    @Transactional
+    public void capture(UUID requestId) {
+        ProjectionSnapshotRequestEntity request = requestRepository.findById(requestId)
+                .orElseThrow(() -> new IllegalArgumentException("Snapshot request not found: " + requestId));
+
+        if (request.getLiveStartOffsets() != null
+                && request.getSnapshotDataStartOffsets() != null
+                && request.getSnapshotControlStartOffsets() != null) {
+            return;
+        }
+
+        Map<Integer, Long> liveOffsets = latestOffsets(liveTopic);
+        Map<Integer, Long> dataOffsets = latestOffsets(snapshotDataTopic);
+        Map<Integer, Long> controlOffsets = latestOffsets(snapshotControlTopic);
+
+        request.setLiveStartOffsets(liveOffsets);
+        request.setSnapshotDataStartOffsets(dataOffsets);
+        request.setSnapshotControlStartOffsets(controlOffsets);
+        request.setUpdatedAt(java.time.Instant.now());
+        requestRepository.save(request);
+
+        List<ProjectionGenerationPartitionProgressEntity> progress = new ArrayList<>();
+        addProgress(progress, request.getGenerationId(), liveTopic, liveOffsets);
+        addProgress(progress, request.getGenerationId(), snapshotDataTopic, dataOffsets);
+        addProgress(progress, request.getGenerationId(), snapshotControlTopic, controlOffsets);
+        progressRepository.saveAll(progress);
+    }
+
+    private Map<Integer, Long> latestOffsets(String topic) {
+        try {
+            var descriptions = adminClient.describeTopics(List.of(topic))
+                    .allTopicNames().get(10, TimeUnit.SECONDS);
+            var description = descriptions.get(topic);
+            if (description == null || description.partitions().isEmpty()) {
+                throw new IllegalStateException("Kafka topic has no partitions: " + topic);
+            }
+
+            Map<TopicPartition, OffsetSpec> requests = new LinkedHashMap<>();
+            description.partitions().forEach(partition ->
+                    requests.put(new TopicPartition(topic, partition.partition()), OffsetSpec.latest()));
+
+            var offsets = adminClient.listOffsets(requests, new ListOffsetsOptions())
+                    .all().get(10, TimeUnit.SECONDS);
+
+            Map<Integer, Long> result = new LinkedHashMap<>();
+            offsets.forEach((partition, offset) -> result.put(partition.partition(), offset.offset()));
+            return Map.copyOf(result);
+        } catch (Exception exception) {
+            throw new IllegalStateException("Cannot capture Kafka end offsets for topic " + topic, exception);
+        }
+    }
+
+    private void addProgress(
+            List<ProjectionGenerationPartitionProgressEntity> target,
+            UUID generationId,
+            String topic,
+            Map<Integer, Long> offsets
+    ) {
+        offsets.forEach((partition, offset) -> {
+            ProjectionGenerationPartitionProgressEntity entity =
+                    new ProjectionGenerationPartitionProgressEntity();
+            entity.setId(new ProjectionGenerationPartitionProgressId(generationId, topic, partition));
+            entity.setNextOffsetToProcess(offset);
+            target.add(entity);
+        });
+    }
+}
