@@ -111,11 +111,13 @@ public class ProjectionGenerationKafkaContainerManager {
                                         "No persisted starting offset for generation " + generationId
                                                 + ", topic " + partition.topic()
                                                 + ", partition " + partition.partition()));
-                        boolean unresolvedDlt = dltFailureRepository
-                                .countByIdGenerationIdAndIdTopicAndIdPartitionIdAndStatus(
-                                        generationId, partition.topic(), partition.partition(), "UNRESOLVED") > 0;
-                        checkpointGuard.initializeDltState(
-                                generationId, partition.topic(), partition.partition(), unresolvedDlt);
+                        synchronized (checkpointGuard) {
+                            boolean unresolvedDlt = dltFailureRepository
+                                    .countByIdGenerationIdAndIdTopicAndIdPartitionIdAndStatus(
+                                            generationId, partition.topic(), partition.partition(), "UNRESOLVED") > 0;
+                            checkpointGuard.initializeDltState(
+                                    generationId, partition.topic(), partition.partition(), unresolvedDlt);
+                        }
                         consumer.seek(partition, nextOffset);
                         log.info("Seeking projection consumer: generation={}, topic={}, partition={}, offset={}",
                                 generationId, partition.topic(), partition.partition(), nextOffset);
@@ -209,10 +211,12 @@ public class ProjectionGenerationKafkaContainerManager {
         // Re-read durable state after replay commit instead of trusting a count
         // captured earlier in the replay transaction. A concurrent new DLT
         // incident must never be accidentally unblocked by a stale zero count.
-        boolean unresolvedDlt = dltFailureRepository
-                .countByIdGenerationIdAndIdTopicAndIdPartitionIdAndStatus(
-                        generationId, topic, partition, "UNRESOLVED") > 0;
-        checkpointGuard.setDltUnresolved(generationId, topic, partition, unresolvedDlt);
+        synchronized (checkpointGuard) {
+            boolean unresolvedDlt = dltFailureRepository
+                    .countByIdGenerationIdAndIdTopicAndIdPartitionIdAndStatus(
+                            generationId, topic, partition, "UNRESOLVED") > 0;
+            checkpointGuard.setDltUnresolved(generationId, topic, partition, unresolvedDlt);
+        }
     }
 
     public boolean isSafeToCheckpoint(UUID generationId, TopicPartition partition) {
