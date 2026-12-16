@@ -267,6 +267,7 @@ public class AccountProjectionService {
                 || isBlank(event.account().accountType()) || event.account().accountType().length() > 30
                 || isBlank(event.account().currency()) || event.account().currency().length() != 3
                 || isBlank(event.account().status()) || event.account().status().length() > 20
+                || ("CLOSED".equals(event.account().status()) && event.account().closedAt() == null)
                 || (event.account().deleted() != (event.account().deletedAt() != null))
                 || (event.account().deleted() && event.balance() != null)
                 || (!event.account().deleted() && event.balance() == null)) {
@@ -379,6 +380,7 @@ public class AccountProjectionService {
                 || event.accountNumberMasked().length() > 32 || isBlank(event.accountType())
                 || event.accountType().length() > 30 || isBlank(event.currency()) || event.currency().length() != 3
                 || isBlank(event.status()) || event.status().length() > 20 || event.accountVersion() < 0
+                || ("CLOSED".equals(event.status()) && event.closedAt() == null)
                 || (event.deleted() != (event.deletedAt() != null)) || event.occurredAt() == null) {
             throw new IllegalArgumentException("Invalid ABS account snapshot event");
         }
