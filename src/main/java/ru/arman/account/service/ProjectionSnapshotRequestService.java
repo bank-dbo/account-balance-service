@@ -15,6 +15,7 @@ import ru.arman.account.repository.ProjectionSnapshotRequestRepository;
 public class ProjectionSnapshotRequestService {
     private final ProjectionGenerationRepository generationRepository;
     private final ProjectionSnapshotRequestRepository requestRepository;
+    private final SnapshotKafkaOffsetCaptureService offsetCaptureService;
 
     @Transactional
     public UUID requestSnapshot(UUID generationId, String reason) {
@@ -35,6 +36,7 @@ public class ProjectionSnapshotRequestService {
         request.setRequestedAt(Instant.now());
         request.setUpdatedAt(Instant.now());
         requestRepository.save(request);
+        offsetCaptureService.capture(request.getRequestId());
 
         if (!"ACTIVE".equals(generation.getStatus())) {
             generation.setStatus("SNAPSHOT_REQUESTED");
