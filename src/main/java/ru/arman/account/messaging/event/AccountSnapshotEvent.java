@@ -15,6 +15,8 @@ public record AccountSnapshotEvent(
         String status,
         Instant openedAt,
         Instant closedAt,
+        boolean deleted,
+        Instant deletedAt,
         long accountVersion,
         Instant occurredAt
 ) implements AccountStateEvent {
