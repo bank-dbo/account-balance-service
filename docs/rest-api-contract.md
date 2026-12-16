@@ -53,4 +53,4 @@ The current REST implementation reads only the local projection. The gRPC lookup
 - `401` — missing/invalid authentication.
 - `403` — authenticated token lacks a valid `customerId` claim.
 - `404` — account absent, foreign, or balance projection absent.
-- `503` — reserved for ABS unavailable after gRPC fallback is implemented.
+- `503` — active projection is not synchronized, its generation is degraded/unavailable, or (after the planned gRPC fallback is implemented) ABS is unavailable.
