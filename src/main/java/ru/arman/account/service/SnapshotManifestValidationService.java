@@ -75,8 +75,8 @@ public class SnapshotManifestValidationService {
         }
 
         long actualTotal = partitions.stream()
-                .map(ProjectionSnapshotPartitionEntityView::count)
-                .reduce(0L, Math::addExact);
+                .map(partition -> partition.getActualRecordCount())
+                .reduce(0L, (left, right) -> Math.addExact(left, right));
         if (actualTotal != manifest.getTotalAccounts()) {
             failSnapshot(request, generationId,
                     "Snapshot total account count does not match the manifest");
@@ -112,9 +112,4 @@ public class SnapshotManifestValidationService {
         }
     }
 
-    private static final class ProjectionSnapshotPartitionEntityView {
-        private static Long count(ru.arman.account.entity.ProjectionSnapshotPartitionEntity entity) {
-            return entity.getActualRecordCount();
-        }
-    }
 }
