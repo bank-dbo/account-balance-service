@@ -10,10 +10,9 @@ import org.apache.kafka.clients.consumer.ConsumerRecord;
 import org.springframework.stereotype.Component;
 import ru.arman.account.messaging.event.AccountBalanceSnapshotEvent;
 import ru.arman.account.messaging.event.AccountSnapshotEvent;
-import ru.arman.account.messaging.event.AccountStateSnapshotEvent;
 import ru.arman.account.messaging.event.AccountStateEvent;
+import ru.arman.account.messaging.event.AccountStateSnapshotEvent;
 import ru.arman.account.service.AccountProjectionService;
-import ru.arman.account.service.ProjectionCutoverBarrierService;
 
 @Slf4j
 @Component
@@ -21,49 +20,28 @@ import ru.arman.account.service.ProjectionCutoverBarrierService;
 public class AccountProjectionEventConsumer {
     private static final String ACCOUNT_SNAPSHOT = "ACCOUNT_SNAPSHOT";
     private static final String BALANCE_SNAPSHOT = "BALANCE_SNAPSHOT";
-    private static final String CUTOVER_BARRIER = "CUTOVER_BARRIER";
 
     private final ObjectMapper objectMapper;
     private final AccountProjectionService projectionService;
-    private final ProjectionCutoverBarrierService cutoverBarrierService;
 
     public void consume(UUID generationId, boolean building, ConsumerRecord<String, JsonNode> record) {
         if (generationId == null) {
             throw new IllegalArgumentException("Projection generation ID must not be null");
         }
-
-        if (record.value() != null && CUTOVER_BARRIER.equals(record.value().path("eventType").asText())) {
-            if (building) {
-                cutoverBarrierService.processBarrier(generationId, record);
-            } else {
-                JsonNode barrier = record.value();
-                if (!"ABS".equals(barrier.path("sourceSystem").asText())
-                        || barrier.path("partition").asInt(-1) != record.partition()) {
-                    throw new IllegalArgumentException("Invalid cutover barrier observed by active generation");
-                }
-                // The active generation does not register B's barrier, but it must advance its
-                // stream position so the final A/B progress comparison uses the same Kafka records.
-                projectionService.advanceControlEventProgress(
-                        generationId, record.topic(), record.partition(), record.offset());
-                log.debug("Cutover barrier observed by active generation {} and ignored: partition={}, offset={}",
-                        generationId, record.partition(), record.offset());
-            }
-            return;
-        }
-
-        processPayload(generationId, record.value(), record);
-        log.debug("Projection event consumed: topic={}, partition={}, offset={}, generation={}, building={}",
-                record.topic(), record.partition(), record.offset(), generationId, building);
-    }
-
-    private void processPayload(UUID generationId, JsonNode payload, ConsumerRecord<String, JsonNode> record) {
+        JsonNode payload = record.value();
         if (payload == null || !payload.isObject()) {
             throw new IllegalArgumentException("Account state event must be a JSON object");
         }
 
+        String accountId = payload.path("accountId").asText(null);
+        if (record.key() == null || accountId == null || !accountId.equals(record.key())) {
+            throw new IllegalArgumentException("Kafka record key must match accountId in the account-state event");
+        }
+
         String messageType = payload.path("messageType").asText();
         if ("ACCOUNT_STATE_SNAPSHOT".equals(messageType)) {
-            AccountStateSnapshotEvent event = objectMapper.convertValue(payload, AccountStateSnapshotEvent.class);
+            AccountStateSnapshotEvent event =
+                    objectMapper.convertValue(payload, AccountStateSnapshotEvent.class);
             projectionService.applyAccountStateSnapshot(
                     event, generationId, record.topic(), record.partition(), record.offset());
             log.debug("Unified account state snapshot processed: requestId={}, snapshotId={}, eventId={}, accountId={}",
@@ -72,7 +50,6 @@ public class AccountProjectionEventConsumer {
         }
 
         String eventType = payload.path("eventType").asText();
-
         switch (eventType) {
             case ACCOUNT_SNAPSHOT -> process(payload, AccountSnapshotEvent.class, event ->
                     projectionService.applyAccountSnapshot(
@@ -82,6 +59,9 @@ public class AccountProjectionEventConsumer {
                             event, generationId, record.topic(), record.partition(), record.offset()));
             default -> throw new IllegalArgumentException("Unsupported account state event type: " + eventType);
         }
+
+        log.debug("Projection event consumed: topic={}, partition={}, offset={}, generation={}, building={}",
+                record.topic(), record.partition(), record.offset(), generationId, building);
     }
 
     private <T extends AccountStateEvent> void process(
