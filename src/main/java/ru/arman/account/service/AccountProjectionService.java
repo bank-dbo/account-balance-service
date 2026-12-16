@@ -18,6 +18,7 @@ import ru.arman.account.repository.AccountRepository;
 import ru.arman.account.repository.ProcessedEventRepository;
 import ru.arman.account.repository.ProjectionControlRepository;
 import ru.arman.account.repository.ProjectionGenerationPartitionProgressRepository;
+import ru.arman.account.repository.ProjectionSnapshotRequestRepository;
 
 @Service
 @RequiredArgsConstructor
@@ -31,6 +32,7 @@ public class AccountProjectionService {
     private final ProcessedEventRepository processedEventRepository;
     private final ProjectionControlRepository projectionControlRepository;
     private final ProjectionGenerationPartitionProgressRepository progressRepository;
+    private final ProjectionSnapshotRequestRepository snapshotRequestRepository;
 
     @Transactional
     public void applyAccountSnapshot(AccountSnapshotEvent event) {
@@ -152,6 +154,15 @@ public class AccountProjectionService {
         validateAccountStateSnapshot(event);
         requireGenerationId(generationId);
         KafkaPosition position = new KafkaPosition(topic, partition, offset);
+
+        var snapshotRequest = snapshotRequestRepository.findById(event.requestId())
+                .orElseThrow(() -> new IllegalArgumentException("Unknown snapshot request: " + event.requestId()));
+        if (!generationId.equals(snapshotRequest.getGenerationId())) {
+            // The shared snapshot topic may contain records from previous generations.
+            // They are outside this generation's request and must not affect its projection.
+            advanceProgress(generationId, position);
+            return;
+        }
 
         if (isAlreadyProcessed(event.eventId(), generationId)) {
             advanceProgress(generationId, position);
