@@ -1,7 +1,6 @@
 package ru.arman.account.service;
 
 import com.fasterxml.jackson.databind.JsonNode;
-import java.nio.ByteBuffer;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
@@ -50,6 +49,12 @@ public class SnapshotChecksumCalculator {
                 result.append(':').append(canonicalJson(entry.getValue()));
             }
             return result.append('}').toString();
+        }
+        if (node.isNumber()) {
+            if (node.isIntegralNumber()) {
+                return node.bigIntegerValue().toString();
+            }
+            return node.decimalValue().stripTrailingZeros().toPlainString();
         }
         if (node.isArray()) {
             StringBuilder result = new StringBuilder("[");
