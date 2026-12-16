@@ -7,6 +7,7 @@ import org.springframework.boot.actuate.health.HealthIndicator;
 import org.springframework.stereotype.Component;
 import ru.arman.account.entity.ProjectionControlEntity;
 import ru.arman.account.entity.ProjectionGenerationEntity;
+import ru.arman.account.messaging.consumer.ProjectionGenerationKafkaContainerManager;
 import ru.arman.account.repository.ProjectionControlRepository;
 import ru.arman.account.repository.ProjectionGenerationRepository;
 import ru.arman.account.repository.ProjectionSnapshotManifestRepository;
@@ -24,6 +25,7 @@ public class ProjectionHealthIndicator implements HealthIndicator {
 
     private final ProjectionControlRepository controlRepository;
     private final ProjectionGenerationRepository generationRepository;
+    private final ProjectionGenerationKafkaContainerManager liveContainerManager;
     private final ProjectionSnapshotRequestRepository snapshotRequestRepository;
     private final ProjectionSnapshotManifestRepository snapshotManifestRepository;
     private final ProjectionSnapshotPartitionRepository snapshotPartitionRepository;
@@ -55,6 +57,13 @@ public class ProjectionHealthIndicator implements HealthIndicator {
                     .withDetail("generationStatus", generation.getStatus())
                     .withDetail("healthStatus", generation.getHealthStatus())
                     .withDetail("reason", reason)
+                    .build();
+        }
+
+        if (!liveContainerManager.isRunning(generationId)) {
+            return Health.status("DEGRADED")
+                    .withDetail("generationId", generationId)
+                    .withDetail("reason", "Active projection live Kafka consumer is not running")
                     .build();
         }
 
