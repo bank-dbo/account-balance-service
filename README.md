@@ -35,7 +35,7 @@ The live topic accepts two full-state event types:
 
 All three live balance amounts must be plain decimal strings (not JSON numbers or exponent notation), with no more than four fractional digits and at most fifteen integer digits, matching PostgreSQL `NUMERIC(19,4)`. Snapshot balance amounts follow the same wire format.
 
-Every live record key must exactly match the UUID in its `accountId` payload field. Account and balance versions are independent monotonic version domains. Repeated delivery of the same logical event must retain its `eventId`. A higher version replaces the corresponding projection; a lower version is stale and ignored. Different payloads for the same version are treated as inconsistent source data and sent through the normal retry/DLT path.
+Every live record key must exactly match the UUID in its `accountId` payload field. Account and balance versions are independent monotonic version domains. `eventId` must be globally unique per logical event across both event types, and repeated delivery of the same logical event must retain its `eventId`. A higher version replaces the corresponding projection; a lower version is stale and ignored. Different payloads for the same version are treated as inconsistent source data and sent through the normal retry/DLT path.
 
 Account deletion is a versioned `ACCOUNT_SNAPSHOT` tombstone: `deleted=true` requires `deletedAt`, while a non-deleted account uses `deleted=false` and `deletedAt=null`. DBO retains the tombstone in PostgreSQL to prevent stale events from recreating the account, but excludes deleted accounts from customer-facing read APIs.
 
