@@ -4,6 +4,9 @@ import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
 import jakarta.persistence.Id;
 import jakarta.persistence.Table;
+import java.util.Map;
+import org.hibernate.annotations.JdbcTypeCode;
+import org.hibernate.type.SqlTypes;
 import java.time.Instant;
 import java.util.UUID;
 import lombok.Getter;
@@ -34,6 +37,18 @@ public class ProjectionSnapshotRequestEntity {
 
     @Column(name = "requested_at", nullable = false)
     private Instant requestedAt;
+
+    @JdbcTypeCode(SqlTypes.JSON)
+    @Column(name = "live_start_offsets", columnDefinition = "jsonb")
+    private Map<Integer, Long> liveStartOffsets;
+
+    @JdbcTypeCode(SqlTypes.JSON)
+    @Column(name = "snapshot_data_start_offsets", columnDefinition = "jsonb")
+    private Map<Integer, Long> snapshotDataStartOffsets;
+
+    @JdbcTypeCode(SqlTypes.JSON)
+    @Column(name = "snapshot_control_start_offsets", columnDefinition = "jsonb")
+    private Map<Integer, Long> snapshotControlStartOffsets;
 
     @Column(name = "published_at")
     private Instant publishedAt;
