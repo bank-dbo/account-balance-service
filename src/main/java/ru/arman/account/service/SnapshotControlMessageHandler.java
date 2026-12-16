@@ -1,0 +1,281 @@
+package ru.arman.account.service;
+
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import java.time.Instant;
+import java.util.HashSet;
+import java.util.Map;
+import java.util.Set;
+import java.util.UUID;
+import lombok.RequiredArgsConstructor;
+import org.apache.kafka.clients.consumer.ConsumerRecord;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+import ru.arman.account.entity.ProjectionGenerationEntity;
+import ru.arman.account.entity.ProjectionGenerationPartitionProgressId;
+import ru.arman.account.entity.ProjectionSnapshotManifestEntity;
+import ru.arman.account.entity.ProjectionSnapshotPartitionEntity;
+import ru.arman.account.entity.ProjectionSnapshotPartitionId;
+import ru.arman.account.entity.ProjectionSnapshotRequestEntity;
+import ru.arman.account.messaging.event.SnapshotControlMessage;
+import ru.arman.account.repository.ProjectionGenerationPartitionProgressRepository;
+import ru.arman.account.repository.ProjectionGenerationRepository;
+import ru.arman.account.repository.ProjectionSnapshotManifestRepository;
+import ru.arman.account.repository.ProjectionSnapshotPartitionRepository;
+import ru.arman.account.repository.ProjectionSnapshotRequestRepository;
+
+@Service
+@RequiredArgsConstructor
+public class SnapshotControlMessageHandler {
+    private static final String ABS = "ABS";
+    private static final String CHECKSUM_ALGORITHM = "SHA-256-CHAIN-V1";
+
+    private final ObjectMapper objectMapper;
+    private final ProjectionSnapshotRequestRepository requestRepository;
+    private final ProjectionSnapshotManifestRepository manifestRepository;
+    private final ProjectionSnapshotPartitionRepository partitionRepository;
+    private final ProjectionGenerationRepository generationRepository;
+    private final ProjectionGenerationPartitionProgressRepository progressRepository;
+    private final ProjectionGenerationService generationService;
+
+    @Value("${app.kafka.topics.account-state-snapshot-data:account-state-snapshot-data}")
+    private String snapshotDataTopic;
+
+    @Transactional
+    public void process(UUID generationId, ConsumerRecord<String, JsonNode> record) {
+        ProjectionGenerationPartitionProgressId progressId =
+                new ProjectionGenerationPartitionProgressId(generationId, record.topic(), record.partition());
+        var progress = progressRepository.findById(progressId)
+                .orElseThrow(() -> new IllegalStateException(
+                        "Snapshot control progress is not initialized for generation " + generationId));
+
+        long expectedOffset = progress.getNextOffsetToProcess();
+        if (record.offset() < expectedOffset) {
+            return;
+        }
+        if (record.offset() != expectedOffset) {
+            throw new IllegalStateException("Snapshot control offset gap: generation=" + generationId
+                    + ", partition=" + record.partition() + ", expected=" + expectedOffset
+                    + ", actual=" + record.offset());
+        }
+
+        try {
+            if (record.value() != null && record.value().isObject()) {
+                SnapshotControlMessage message =
+                        objectMapper.convertValue(record.value(), SnapshotControlMessage.class);
+                if (message.requestId() != null) {
+                    ProjectionSnapshotRequestEntity request =
+                            requestRepository.findById(message.requestId()).orElse(null);
+                    if (request != null && generationId.equals(request.getGenerationId())) {
+                        validateEnvelope(message, request, record);
+                        switch (message.messageType()) {
+                            case "SNAPSHOT_STARTED" -> handleStarted(request, message);
+                            case "SNAPSHOT_COMPLETED" -> handleCompleted(request, message);
+                            case "SNAPSHOT_FAILED" -> handleFailed(request, message);
+                            default -> throw new IllegalArgumentException(
+                                    "Unsupported snapshot control message type: " + message.messageType());
+                        }
+                    }
+                    // Messages for other requests are expected on the shared control topic.
+                }
+            } else {
+                throw new IllegalArgumentException("Snapshot control message must be a JSON object");
+            }
+        } catch (IllegalArgumentException exception) {
+            throw exception;
+        }
+
+        progressRepository.advanceProgress(
+                generationId, record.topic(), record.partition(), record.offset() + 1);
+    }
+
+    private void validateEnvelope(
+            SnapshotControlMessage message,
+            ProjectionSnapshotRequestEntity request,
+            ConsumerRecord<String, JsonNode> record
+    ) {
+        if (message.schemaVersion() != 1) {
+            throw new IllegalArgumentException("Unsupported snapshot control schemaVersion: "
+                    + message.schemaVersion());
+        }
+        if (!ABS.equals(message.sourceSystem())) {
+            throw new IllegalArgumentException("Snapshot control sourceSystem must be ABS");
+        }
+        if (!request.getRequestId().toString().equals(record.key())) {
+            throw new IllegalArgumentException("Snapshot control Kafka key must equal requestId");
+        }
+        if (!request.getScope().equals(message.scope())) {
+            throw new IllegalArgumentException("Snapshot control scope does not match the request");
+        }
+    }
+
+    private void handleStarted(
+            ProjectionSnapshotRequestEntity request,
+            SnapshotControlMessage message
+    ) {
+        if (message.snapshotId() == null || message.startedAt() == null || message.expiresAt() == null
+                || !message.expiresAt().isAfter(message.startedAt())) {
+            throw new IllegalArgumentException("SNAPSHOT_STARTED has invalid snapshotId or timestamps");
+        }
+        if (request.getSnapshotId() != null && !request.getSnapshotId().equals(message.snapshotId().toString())) {
+            throw new IllegalStateException("Snapshot ID changed for request " + request.getRequestId());
+        }
+        if ("STARTED".equals(request.getStatus()) || "COMPLETED".equals(request.getStatus())) {
+            return;
+        }
+        if (!"PUBLISHED".equals(request.getStatus())) {
+            throw new IllegalStateException("SNAPSHOT_STARTED received while request status is "
+                    + request.getStatus());
+        }
+
+        request.setSnapshotId(message.snapshotId().toString());
+        request.setStatus("STARTED");
+        request.setStartedAt(message.startedAt());
+        request.setExpiresAt(message.expiresAt());
+        request.setUpdatedAt(Instant.now());
+        requestRepository.save(request);
+
+        ProjectionGenerationEntity generation = generationRepository.findById(request.getGenerationId())
+                .orElseThrow(() -> new IllegalStateException("Projection generation does not exist"));
+        if ("SNAPSHOT_REQUESTED".equals(generation.getStatus())) {
+            generation.setStatus("SNAPSHOT_LOADING");
+            generation.setSnapshotId(message.snapshotId().toString());
+            generation.setSnapshotExpiresAt(message.expiresAt());
+            generationRepository.save(generation);
+        } else if ("ACTIVE".equals(generation.getStatus())) {
+            // Initial projection remains ACTIVE while its first snapshot is loaded.
+            generation.setSnapshotId(message.snapshotId().toString());
+            generation.setSnapshotExpiresAt(message.expiresAt());
+            generationRepository.save(generation);
+        } else if (!"SNAPSHOT_LOADING".equals(generation.getStatus())) {
+            throw new IllegalStateException("Cannot start snapshot for generation status "
+                    + generation.getStatus());
+        }
+    }
+
+    private void handleCompleted(
+            ProjectionSnapshotRequestEntity request,
+            SnapshotControlMessage message
+    ) {
+        if (!"STARTED".equals(request.getStatus()) && !"COMPLETED".equals(request.getStatus())) {
+            throw new IllegalStateException("SNAPSHOT_COMPLETED received before SNAPSHOT_STARTED");
+        }
+        if (message.snapshotId() == null || !message.snapshotId().toString().equals(request.getSnapshotId())) {
+            throw new IllegalArgumentException("SNAPSHOT_COMPLETED snapshotId does not match request");
+        }
+        if (!snapshotDataTopic.equals(message.dataTopic())) {
+            throw new IllegalArgumentException("Snapshot manifest dataTopic does not match configured topic");
+        }
+        if (message.totalAccounts() == null || message.totalAccounts() < 0
+                || message.partitionCount() == null || message.partitionCount() <= 0
+                || message.completedAt() == null || message.expiresAt() == null
+                || !CHECKSUM_ALGORITHM.equals(message.checksumAlgorithm())) {
+            throw new IllegalArgumentException("SNAPSHOT_COMPLETED contains invalid manifest metadata");
+        }
+        if (message.partitions() == null || message.partitions().size() != message.partitionCount()) {
+            throw new IllegalArgumentException("Snapshot manifest partitionCount does not match partitions list");
+        }
+
+        Map<Integer, Long> starts = request.getSnapshotDataStartOffsets();
+        if (starts == null || starts.size() != message.partitionCount()) {
+            throw new IllegalStateException("Captured snapshot data offsets do not match manifest partition count");
+        }
+
+        Set<Integer> seen = new HashSet<>();
+        for (SnapshotControlMessage.PartitionManifest item : message.partitions()) {
+            if (item == null || item.partition() < 0 || !seen.add(item.partition())) {
+                throw new IllegalArgumentException("Snapshot manifest contains an invalid or duplicate partition");
+            }
+            Long startOffset = starts.get(item.partition());
+            if (startOffset == null || item.endOffsetExclusive() < startOffset
+                    || item.recordCount() != item.endOffsetExclusive() - startOffset
+                    || item.checksum() == null || !item.checksum().matches("(?i)^[0-9a-f]{64}$")) {
+                throw new IllegalArgumentException("Snapshot manifest has invalid offsets/count/checksum for partition "
+                        + item.partition());
+            }
+        }
+        if (seen.size() != starts.size()) {
+            throw new IllegalArgumentException("Snapshot manifest does not cover every captured data partition");
+        }
+
+        ProjectionSnapshotManifestEntity existing = manifestRepository.findById(request.getRequestId()).orElse(null);
+        if (existing != null) {
+            if (!existing.getSnapshotId().equals(message.snapshotId())) {
+                throw new IllegalStateException("A different manifest already exists for request "
+                        + request.getRequestId());
+            }
+            return;
+        }
+
+        ProjectionSnapshotManifestEntity manifest = new ProjectionSnapshotManifestEntity();
+        manifest.setRequestId(request.getRequestId());
+        manifest.setSnapshotId(message.snapshotId());
+        manifest.setDataTopic(message.dataTopic());
+        manifest.setTotalAccounts(message.totalAccounts());
+        manifest.setPartitionCount(message.partitionCount());
+        manifest.setChecksumAlgorithm(message.checksumAlgorithm());
+        manifest.setCompletedAt(message.completedAt());
+        manifest.setExpiresAt(message.expiresAt());
+        manifestRepository.save(manifest);
+
+        for (SnapshotControlMessage.PartitionManifest item : message.partitions()) {
+            ProjectionSnapshotPartitionEntity partition = new ProjectionSnapshotPartitionEntity();
+            partition.setId(new ProjectionSnapshotPartitionId(request.getRequestId(), item.partition()));
+            partition.setStartOffset(starts.get(item.partition()));
+            partition.setEndOffsetExclusive(item.endOffsetExclusive());
+            partition.setExpectedRecordCount(item.recordCount());
+            partition.setExpectedChecksum(item.checksum().toLowerCase());
+            partition.setActualRecordCount(0L);
+            partition.setValidationStatus("PENDING");
+            partitionRepository.save(partition);
+        }
+
+        request.setStatus("COMPLETED");
+        request.setCompletedAt(message.completedAt());
+        request.setExpiresAt(message.expiresAt());
+        request.setUpdatedAt(Instant.now());
+        requestRepository.save(request);
+
+        ProjectionGenerationEntity generation = generationRepository.findById(request.getGenerationId())
+                .orElseThrow(() -> new IllegalStateException("Projection generation does not exist"));
+        generation.setSnapshotExpiresAt(message.expiresAt());
+        generationRepository.save(generation);
+        // Completion of the control stream is not completion of snapshot loading.
+        // The data consumer validates offsets, counts and checksums before advancing lifecycle.
+    }
+
+    private void handleFailed(
+            ProjectionSnapshotRequestEntity request,
+            SnapshotControlMessage message
+    ) {
+        String reason = message.failureReason() == null || message.failureReason().isBlank()
+                ? "ABS snapshot export failed"
+                : message.failureReason();
+        if (reason.length() > 4000) {
+            reason = reason.substring(0, 4000);
+        }
+
+        if ("FAILED".equals(request.getStatus())) {
+            return;
+        }
+        if ("COMPLETED".equals(request.getStatus())) {
+            throw new IllegalStateException("SNAPSHOT_FAILED received after SNAPSHOT_COMPLETED");
+        }
+
+        request.setStatus("FAILED");
+        request.setFailureReason(reason);
+        request.setUpdatedAt(Instant.now());
+        requestRepository.save(request);
+
+        ProjectionGenerationEntity generation = generationRepository.findById(request.getGenerationId())
+                .orElseThrow(() -> new IllegalStateException("Projection generation does not exist"));
+        if ("ACTIVE".equals(generation.getStatus())) {
+            generation.setHealthStatus("DEGRADED");
+            generation.setLastError(reason);
+            generationRepository.save(generation);
+        } else if (!"FAILED".equals(generation.getStatus())) {
+            generationService.failGeneration(generation.getGenerationId(), reason);
+        }
+    }
+}
