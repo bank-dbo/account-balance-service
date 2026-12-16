@@ -13,6 +13,7 @@ import ru.arman.account.entity.ProjectionGenerationPartitionProgressEntity;
 import ru.arman.account.entity.ProjectionSnapshotRequestEntity;
 import ru.arman.account.repository.ProjectionGenerationDltFailureRepository;
 import ru.arman.account.repository.ProjectionGenerationPartitionProgressRepository;
+import ru.arman.account.repository.ProjectionGenerationRepository;
 import ru.arman.account.repository.ProjectionSnapshotManifestRepository;
 import ru.arman.account.repository.ProjectionSnapshotPartitionRepository;
 import ru.arman.account.repository.ProjectionSnapshotRequestRepository;
@@ -29,7 +30,7 @@ public class ProjectionReadinessService {
     private final ProjectionSnapshotPartitionRepository snapshotPartitionRepository;
     private final ProjectionGenerationPartitionProgressRepository progressRepository;
     private final ProjectionGenerationDltFailureRepository dltFailureRepository;
-    private final ru.arman.account.repository.ProjectionGenerationRepository generationRepository;
+    private final ProjectionGenerationRepository generationRepository;
 
     @Value("${app.kafka.topics.account-state-updates}")
     private String liveUpdatesTopic;
