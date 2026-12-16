@@ -262,10 +262,14 @@ public class AccountProjectionService {
     }
 
     private BigDecimal parseAmount(String value) {
+        if (value == null || !value.matches("-?(?:0|[1-9]\\d*)(?:\\.\\d{1,4})?")) {
+            throw new IllegalArgumentException(
+                    "Snapshot monetary value must be a plain decimal string with at most 4 decimals");
+        }
         try {
-            return value == null ? null : new BigDecimal(value);
+            return new BigDecimal(value);
         } catch (NumberFormatException exception) {
-            throw new IllegalArgumentException("Snapshot monetary value must be a decimal string", exception);
+            throw new IllegalArgumentException("Snapshot monetary value is invalid", exception);
         }
     }
 
@@ -380,7 +384,8 @@ public class AccountProjectionService {
     }
 
     private boolean isValidAmount(BigDecimal amount) {
-        return amount != null && amount.precision() <= 19 && amount.scale() <= 4;
+        return amount != null && amount.scale() <= 4
+                && amount.precision() - amount.scale() <= 15;
     }
 
     private boolean isBlank(String value) {
