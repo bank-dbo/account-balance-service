@@ -35,6 +35,10 @@ spring:
         spring.json.trusted.packages: ru.arman,com.fasterxml.jackson.databind
         spring.json.use.type.headers: false
         spring.json.value.default.type: com.fasterxml.jackson.databind.JsonNode
+  kafka:
+    producer:
+      key-serializer: org.apache.kafka.common.serialization.StringSerializer
+      value-serializer: org.apache.kafka.common.serialization.StringSerializer
   security:
     oauth2:
       resourceserver:
@@ -56,6 +60,10 @@ app:
     topics:
       account-state-updates: ${ACCOUNT_STATE_UPDATES_TOPIC:account-state-updates}
       account-state-updates-dlt: ${ACCOUNT_STATE_UPDATES_DLT_TOPIC:account-state-updates.DLT}
+      account-state-snapshot-requests: ${ACCOUNT_STATE_SNAPSHOT_REQUESTS_TOPIC:account-state-snapshot-requests}
+      account-state-snapshot-data: ${ACCOUNT_STATE_SNAPSHOT_DATA_TOPIC:account-state-snapshot-data}
+      account-state-snapshot-control: ${ACCOUNT_STATE_SNAPSHOT_CONTROL_TOPIC:account-state-snapshot-control}
+    snapshot-request-publish-interval: ${ACCOUNT_STATE_SNAPSHOT_REQUEST_PUBLISH_INTERVAL:5000}
 
 management:
   endpoints:
