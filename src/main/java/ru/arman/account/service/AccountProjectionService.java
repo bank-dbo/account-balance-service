@@ -252,7 +252,7 @@ public class AccountProjectionService {
     private void rejectAccountResurrection(AccountEntity current, long incomingVersion, boolean incomingDeleted) {
         if (current.getAccountId() != null && current.isDeleted() && !incomingDeleted
                 && incomingVersion > current.getAccountVersion()) {
-            throw new IllegalStateException("A deleted account cannot be resurrected by a newer accountVersion");
+            throw new IllegalArgumentException("ABS cannot resurrect a deleted accountId");
         }
     }
 
