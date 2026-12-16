@@ -96,6 +96,8 @@ DLT operations:
 - `GET /internal/api/v1/projection-generations/{generationId}/dlt-repairs` returns the repair history. These endpoints require `SCOPE_projection.admin`.
 - The repaired Kafka key must match the event's `accountId`; the corrected payload must be a JSON object and pass normal domain validation during replay.
 
-An unresolved DLT failure blocks a building generation from becoming ready. If the affected generation is active, it remains the read-serving generation but is marked `DEGRADED`; the readiness health group reports HTTP 503 while liveness remains unaffected. Successful replay restores `HEALTHY` only after all DLT failures for that generation are resolved and only when the health reason is DLT-related. The generation admin status endpoint exposes `healthStatus` and `healthReason` separately from the lifecycle `status`.
+A DLT failure is recorded only after Kafka confirms publication to the DLT topic. DLT publication is at-least-once; duplicate publications for an already resolved source position do not reopen the incident.
+
+An unresolved DLT failure blocks a building generation from becoming ready. Activation also requires the building generation health status to be `HEALTHY`. If the affected generation is active, it remains the read-serving generation but is marked `DEGRADED`; the readiness health group reports HTTP 503 while liveness remains unaffected. Successful replay restores `HEALTHY` only after all DLT failures for that generation are resolved and only when the health reason is DLT-related. An independent degradation reason is not cleared by DLT recovery. The generation admin status endpoint exposes `healthStatus` and `healthReason` separately from the lifecycle `status`.
 
 Build and runtime verification are intentionally not run as part of repository editing.
