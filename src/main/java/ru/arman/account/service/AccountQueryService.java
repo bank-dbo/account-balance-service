@@ -14,6 +14,8 @@ import ru.arman.account.entity.AccountEntity;
 import ru.arman.account.entity.ProjectionControlEntity;
 import ru.arman.account.repository.AccountBalanceRepository;
 import ru.arman.account.repository.AccountRepository;
+import ru.arman.account.repository.ProjectionSnapshotManifestRepository;
+import ru.arman.account.repository.ProjectionSnapshotPartitionRepository;
 import ru.arman.account.repository.ProjectionSnapshotRequestRepository;
 import ru.arman.account.repository.ProjectionControlRepository;
 
@@ -26,6 +28,8 @@ public class AccountQueryService {
     private final AccountBalanceRepository balanceRepository;
     private final ProjectionControlRepository projectionControlRepository;
     private final ProjectionSnapshotRequestRepository snapshotRequestRepository;
+    private final ProjectionSnapshotManifestRepository snapshotManifestRepository;
+    private final ProjectionSnapshotPartitionRepository snapshotPartitionRepository;
 
     @Transactional(readOnly = true)
     public List<AccountResponse> findAccounts(UUID customerId) {
@@ -56,13 +60,25 @@ public class AccountQueryService {
         if (control.getActiveGenerationId() == null) {
             throw new IllegalStateException("Active projection generation is not configured");
         }
-        boolean synchronizedProjection = snapshotRequestRepository
-                .findByGenerationId(control.getActiveGenerationId())
-                .map(request -> "COMPLETED".equals(request.getStatus()))
-                .orElse(false);
+        var request = snapshotRequestRepository.findByGenerationId(control.getActiveGenerationId()).orElse(null);
+        boolean synchronizedProjection = request != null && "COMPLETED".equals(request.getStatus());
+        if (synchronizedProjection) {
+            var manifest = snapshotManifestRepository.findById(request.getRequestId()).orElse(null);
+            if (manifest == null) {
+                synchronizedProjection = false;
+            } else {
+                var partitions = snapshotPartitionRepository.findAllByIdRequestId(request.getRequestId());
+                long validatedRecordCount = partitions.stream()
+                        .map(partition -> partition.getActualRecordCount())
+                        .reduce(0L, (left, right) -> Math.addExact(left, right));
+                synchronizedProjection = partitions.size() == manifest.getPartitionCount()
+                        && partitions.stream().allMatch(partition -> "VALID".equals(partition.getValidationStatus()))
+                        && validatedRecordCount == manifest.getTotalAccounts();
+            }
+        }
         if (!synchronizedProjection) {
             throw new ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE,
-                    "Account projection is not available until its initial snapshot is complete");
+                    "Account projection is not available until the initial snapshot is fully validated");
         }
         return control.getActiveGenerationId();
     }
