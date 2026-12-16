@@ -68,7 +68,7 @@ public class AccountQueryService {
     }
 
     private AccountEntity findOwnedAccount(UUID accountId, UUID customerId) {
-        return accountRepository.findByAccountIdAndGenerationIdAndCustomerId(
+        return accountRepository.findByAccountIdAndGenerationIdAndCustomerIdAndIsDeletedFalse(
                         accountId, activeGenerationId(), customerId)
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Account not found"));
     }
