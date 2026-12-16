@@ -2,7 +2,6 @@ package ru.arman.account.service;
 
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.ObjectMapper;
-import java.nio.charset.StandardCharsets;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Base64;
@@ -93,9 +92,11 @@ public class ProjectionDltFailureService {
     private String serializeHeaders(ConsumerRecord<?, ?> record) {
         List<Map<String, String>> headers = new ArrayList<>();
         for (Header header : record.headers()) {
+            byte[] value = header.value();
             headers.add(Map.of(
                     "key", header.key(),
-                    "valueBase64", Base64.getEncoder().encodeToString(header.value())
+                    "valueBase64", value == null ? "" : Base64.getEncoder().encodeToString(value),
+                    "isNull", Boolean.toString(value == null)
             ));
         }
         try {
