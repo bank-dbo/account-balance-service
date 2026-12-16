@@ -432,6 +432,7 @@ public class AccountProjectionService {
                 || ("CLOSED".equals(event.account().status()) && event.account().closedAt() == null)
                 || (event.account().deleted() != (event.account().deletedAt() != null))
                 || (event.account().deleted() && event.balance() != null)
+                || (event.account().deleted() && !event.restrictions().isEmpty())
                 || (!event.account().deleted() && event.balance() == null)) {
             throw new IllegalArgumentException("Invalid ABS account state snapshot");
         }
