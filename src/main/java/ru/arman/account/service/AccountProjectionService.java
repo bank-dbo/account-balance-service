@@ -12,9 +12,12 @@ import ru.arman.account.entity.ProcessedEventEntity.ProcessedEventId;
 import ru.arman.account.entity.ProjectionControlEntity;
 import ru.arman.account.messaging.event.AccountBalanceSnapshotEvent;
 import ru.arman.account.messaging.event.AccountSnapshotEvent;
+import ru.arman.account.messaging.event.AccountRestrictionsSnapshotEvent;
 import ru.arman.account.messaging.event.AccountStateSnapshotEvent;
 import ru.arman.account.repository.AccountBalanceRepository;
 import ru.arman.account.repository.AccountRepository;
+import ru.arman.account.repository.AccountRestrictionsRepository;
+import ru.arman.account.entity.AccountRestrictionsEntity;
 import ru.arman.account.repository.ProcessedEventRepository;
 import ru.arman.account.repository.ProjectionControlRepository;
 import ru.arman.account.repository.ProjectionGenerationPartitionProgressRepository;
@@ -30,6 +33,7 @@ public class AccountProjectionService {
 
     private final AccountRepository accountRepository;
     private final AccountBalanceRepository balanceRepository;
+    private final AccountRestrictionsRepository restrictionsRepository;
     private final ProcessedEventRepository processedEventRepository;
     private final ProjectionControlRepository projectionControlRepository;
     private final ProjectionGenerationPartitionProgressRepository progressRepository;
@@ -95,6 +99,7 @@ public class AccountProjectionService {
 
         if (account.isDeleted()) {
             balanceRepository.deleteByGenerationIdAndAccountId(generationId, event.accountId());
+            restrictionsRepository.deleteAllByGenerationIdAndAccountId(generationId, event.accountId());
         }
 
         markProcessed(event.eventId(), generationId);
@@ -165,6 +170,106 @@ public class AccountProjectionService {
 
         markProcessed(event.eventId(), generationId);
         advanceProgress(generationId, kafkaPosition);
+    }
+
+    @Transactional
+    public void applyAccountRestrictionsSnapshot(
+            AccountRestrictionsSnapshotEvent event,
+            UUID generationId,
+            String topic,
+            int partition,
+            long offset
+    ) {
+        validateRestrictionsEvent(event);
+        requireGenerationId(generationId);
+        KafkaPosition position = new KafkaPosition(topic, partition, offset);
+
+        if (isAlreadyProcessed(event.eventId(), generationId)) {
+            advanceProgress(generationId, position);
+            return;
+        }
+
+        AccountEntity account = accountRepository.findByAccountIdAndGenerationIdForUpdate(
+                        event.accountId(), generationId)
+                .orElseThrow(() -> new IllegalStateException(
+                        "Account projection is missing; restrictions event must be retried after account snapshot"));
+
+        if (account.isDeleted()) {
+            if (!event.restrictions().isEmpty()) {
+                throw new IllegalArgumentException(
+                        "ABS cannot publish active restrictions for a deleted account");
+            }
+            markProcessed(event.eventId(), generationId);
+            advanceProgress(generationId, position);
+            return;
+        }
+
+        if (event.restrictionsVersion() > account.getRestrictionsVersion()) {
+            restrictionsRepository.deleteAllByGenerationIdAndAccountId(generationId, event.accountId());
+            for (AccountRestrictionsSnapshotEvent.RestrictionData data : event.restrictions()) {
+                AccountRestrictionsEntity restriction = new AccountRestrictionsEntity();
+                restriction.setGenerationId(generationId);
+                restriction.setAccountId(event.accountId());
+                restriction.setRestrictionId(data.restrictionId());
+                restriction.setRestrictionType(data.restrictionType());
+                restriction.setReasonCode(data.reasonCode());
+                restriction.setDescription(data.description());
+                restriction.setStartedAt(data.startedAt());
+                restrictionsRepository.save(restriction);
+            }
+            account.setRestrictionsVersion(event.restrictionsVersion());
+            accountRepository.save(account);
+        } else if (event.restrictionsVersion() == account.getRestrictionsVersion()
+                && !sameRestrictionsSnapshot(
+                        restrictionsRepository.findAllByGenerationIdAndAccountId(generationId, event.accountId()),
+                        event.restrictions())) {
+            throw new IllegalStateException(
+                    "Conflicting restrictions payload for the same restrictionsVersion");
+        }
+
+        markProcessed(event.eventId(), generationId);
+        advanceProgress(generationId, position);
+    }
+
+    private boolean sameRestrictionsSnapshot(
+            java.util.List<AccountRestrictionsEntity> current,
+            java.util.List<AccountRestrictionsSnapshotEvent.RestrictionData> incoming
+    ) {
+        if (current.size() != incoming.size()) {
+            return false;
+        }
+        var currentById = current.stream().collect(java.util.stream.Collectors.toMap(
+                AccountRestrictionsEntity::getRestrictionId, restriction -> restriction));
+        for (var data : incoming) {
+            AccountRestrictionsEntity stored = currentById.get(data.restrictionId());
+            if (stored == null
+                    || !java.util.Objects.equals(stored.getRestrictionType(), data.restrictionType())
+                    || !java.util.Objects.equals(stored.getReasonCode(), data.reasonCode())
+                    || !java.util.Objects.equals(stored.getDescription(), data.description())
+                    || !java.util.Objects.equals(stored.getStartedAt(), data.startedAt())) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    private void validateRestrictionsEvent(AccountRestrictionsSnapshotEvent event) {
+        if (event == null || !"ACCOUNT_RESTRICTIONS_SNAPSHOT".equals(event.eventType())
+                || event.eventId() == null || event.accountId() == null
+                || !SOURCE_SYSTEM.equals(event.sourceSystem()) || event.restrictionsVersion() < 0
+                || event.restrictions() == null || event.occurredAt() == null) {
+            throw new IllegalArgumentException("Invalid ABS account restrictions snapshot event");
+        }
+        java.util.Set<UUID> restrictionIds = new java.util.HashSet<>();
+        for (var restriction : event.restrictions()) {
+            if (restriction == null || restriction.restrictionId() == null
+                    || !restrictionIds.add(restriction.restrictionId())
+                    || isBlank(restriction.restrictionType()) || restriction.restrictionType().length() > 50
+                    || isBlank(restriction.reasonCode()) || restriction.reasonCode().length() > 100
+                    || restriction.startedAt() == null) {
+                throw new IllegalArgumentException("Invalid restriction in ABS restrictions snapshot");
+            }
+        }
     }
 
     @Transactional
