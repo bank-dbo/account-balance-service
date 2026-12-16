@@ -25,6 +25,17 @@ See [Kafka snapshot contract](docs/snapshot-kafka-contract.md) and [REST API con
 
 The live and snapshot-data record key is `accountId`; request and control keys are `requestId`. Snapshot-data records contain the account and balance state together. The ABS side must preserve request idempotency and publish a completion manifest only after all snapshot-data sends have been acknowledged.
 
+### Live event contract
+
+The live topic accepts two full-state event types:
+
+- `ACCOUNT_SNAPSHOT`: `eventType`, stable `eventId`, `sourceSystem=ABS`, `accountId`, `customerId`, masked account number, account type, currency, status, opened/closed timestamps, `deleted`, `deletedAt`, `accountVersion` and `occurredAt`.
+- `BALANCE_SNAPSHOT`: `eventType`, stable `eventId`, `sourceSystem=ABS`, `accountId`, `currentBalance`, `availableBalance`, `blockedAmount`, `balanceVersion` and `occurredAt`.
+
+Every live record key must exactly match the UUID in its `accountId` payload field. Account and balance versions are independent monotonic version domains. Repeated delivery of the same logical event must retain its `eventId`. A higher version replaces the corresponding projection; a lower version is stale and ignored. Different payloads for the same version are treated as inconsistent source data and sent through the normal retry/DLT path.
+
+Account deletion is a versioned `ACCOUNT_SNAPSHOT` tombstone: `deleted=true` requires `deletedAt`, while a non-deleted account uses `deleted=false` and `deletedAt=null`. DBO retains the tombstone in PostgreSQL to prevent stale events from recreating the account, but excludes deleted accounts from customer-facing read APIs.
+
 ## Projection lifecycle
 
 1. On startup, DBO starts the live consumer and requests the initial snapshot for the seeded generation if it has not completed.
