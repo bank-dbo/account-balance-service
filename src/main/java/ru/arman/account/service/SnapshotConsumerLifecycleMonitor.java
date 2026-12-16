@@ -5,6 +5,7 @@ import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Component;
+import ru.arman.account.messaging.consumer.ProjectionGenerationKafkaContainerManager;
 import ru.arman.account.messaging.consumer.SnapshotControlKafkaContainerManager;
 import ru.arman.account.messaging.consumer.SnapshotDataKafkaContainerManager;
 import ru.arman.account.repository.ProjectionGenerationRepository;
@@ -20,6 +21,7 @@ public class SnapshotConsumerLifecycleMonitor {
     private final ProjectionSnapshotManifestRepository manifestRepository;
     private final ProjectionSnapshotPartitionRepository partitionRepository;
     private final ProjectionGenerationRepository generationRepository;
+    private final ProjectionGenerationKafkaContainerManager liveContainerManager;
     private final SnapshotControlKafkaContainerManager controlContainerManager;
     private final SnapshotDataKafkaContainerManager dataContainerManager;
 
@@ -34,10 +36,13 @@ public class SnapshotConsumerLifecycleMonitor {
                     || "RETIRED".equals(generation.getStatus());
             boolean terminalRequest = "FAILED".equals(request.getStatus())
                     || "EXPIRED".equals(request.getStatus());
+            if (terminalGeneration) {
+                liveContainerManager.stop(request.getGenerationId());
+            }
             if (terminalGeneration || terminalRequest || isSnapshotValidated(request)) {
                 controlContainerManager.stop(request.getGenerationId());
                 dataContainerManager.stop(request.getGenerationId());
-                log.debug("Stopped snapshot consumers for generation {} after snapshot lifecycle completion",
+                log.debug("Stopped projection/snapshot consumers for generation {} after snapshot lifecycle completion",
                         request.getGenerationId());
             }
         }
