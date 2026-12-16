@@ -14,7 +14,7 @@ import ru.arman.account.entity.AccountEntity;
 import ru.arman.account.entity.ProjectionControlEntity;
 import ru.arman.account.repository.AccountBalanceRepository;
 import ru.arman.account.repository.AccountRepository;
-import ru.arman.account.repository.AccountSyncStateRepository;
+import ru.arman.account.repository.ProjectionSnapshotRequestRepository;
 import ru.arman.account.repository.ProjectionControlRepository;
 
 @Service
@@ -25,7 +25,7 @@ public class AccountQueryService {
     private final AccountRepository accountRepository;
     private final AccountBalanceRepository balanceRepository;
     private final ProjectionControlRepository projectionControlRepository;
-    private final AccountSyncStateRepository syncStateRepository;
+    private final ProjectionSnapshotRequestRepository snapshotRequestRepository;
 
     @Transactional(readOnly = true)
     public List<AccountResponse> findAccounts(UUID customerId) {
@@ -56,9 +56,9 @@ public class AccountQueryService {
         if (control.getActiveGenerationId() == null) {
             throw new IllegalStateException("Active projection generation is not configured");
         }
-        boolean synchronizedProjection = syncStateRepository
-                .findBySyncNameAndGenerationId(CONTROL_KEY, control.getActiveGenerationId())
-                .map(state -> "COMPLETED".equals(state.getStatus()))
+        boolean synchronizedProjection = snapshotRequestRepository
+                .findByGenerationId(control.getActiveGenerationId())
+                .map(request -> "COMPLETED".equals(request.getStatus()))
                 .orElse(false);
         if (!synchronizedProjection) {
             throw new ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE,
