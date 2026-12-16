@@ -204,7 +204,7 @@ public class AccountProjectionService {
             return;
         }
 
-        if (event.restrictionsVersion() > account.getRestrictionsVersion()) {
+        if (newAccountProjection || event.restrictionsVersion() > account.getRestrictionsVersion()) {
             restrictionsRepository.deleteAllByGenerationIdAndAccountId(generationId, event.accountId());
             for (AccountRestrictionsSnapshotEvent.RestrictionData data : event.restrictions()) {
                 AccountRestrictionsEntity restriction = new AccountRestrictionsEntity();
@@ -301,6 +301,7 @@ public class AccountProjectionService {
         AccountEntity account = accountRepository.findByAccountIdAndGenerationIdForUpdate(
                         event.accountId(), generationId)
                 .orElseGet(AccountEntity::new);
+        boolean newAccountProjection = account.getAccountId() == null;
 
         rejectAccountResurrection(account, event.accountVersion(), event.account().deleted());
         if (account.getAccountId() == null || event.accountVersion() > account.getAccountVersion()) {
