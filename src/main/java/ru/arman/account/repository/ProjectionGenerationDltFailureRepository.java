@@ -40,4 +40,11 @@ public interface ProjectionGenerationDltFailureRepository
             @Param("status") String status,
             @Param("recordOffset") Long recordOffset
     );
+
+    long countByIdGenerationIdAndIdTopicAndIdPartitionIdAndStatus(
+            UUID generationId,
+            String topic,
+            Integer partitionId,
+            String status
+    );
 }
