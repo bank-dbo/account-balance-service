@@ -11,5 +11,8 @@ public interface AccountRestrictionsRepository
     List<AccountRestrictionsEntity> findAllByGenerationIdAndAccountId(
             UUID generationId, UUID accountId);
 
+    List<AccountRestrictionsEntity> findAllByGenerationIdAndAccountIdIn(
+            UUID generationId, List<UUID> accountIds);
+
     void deleteAllByGenerationIdAndAccountId(UUID generationId, UUID accountId);
 }
