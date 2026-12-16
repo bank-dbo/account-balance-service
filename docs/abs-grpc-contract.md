@@ -9,7 +9,18 @@ This is the DBO-side Protobuf contract. The ABS server is external to this repos
 - Request: `account_id`, `customer_id` (UUID strings)
 - Response: one consistent point-in-time account state.
 
-The source schema is `src/main/proto/account_state_lookup.proto`.
+The source schema is `src/main/proto/account_state_lookup.proto`. Maven generates the Java messages and blocking client stub from this file.
+
+## DBO client configuration
+
+The endpoint is configured through environment variables:
+
+- `ABS_GRPC_HOST` — ABS gRPC host (Compose development default: `host.docker.internal`).
+- `ABS_GRPC_PORT` — ABS gRPC port (default: `9090`).
+- `ABS_GRPC_PLAINTEXT` — use plaintext transport (default: `true` for local development; set to `false` when ABS is exposed with TLS).
+- `ABS_GRPC_DEADLINE` — per-call deadline (default: `2s`).
+
+The DBO Compose service forwards these variables to `account-balance-service`.
 
 ## Authorization and lookup semantics
 
