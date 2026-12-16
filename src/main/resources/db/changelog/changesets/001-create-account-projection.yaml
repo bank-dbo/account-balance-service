@@ -373,7 +373,7 @@ databaseChangeLog:
               - column:
                   name: restrictions_version
                   type: BIGINT
-                  defaultValueNumeric: 0
+                  defaultValueNumeric: -1
                   constraints:
                     nullable: false
               - column:
@@ -453,7 +453,7 @@ databaseChangeLog:
               - column:
                   name: account_id
         - sql:
-            sql: ALTER TABLE accounts ADD CONSTRAINT chk_accounts_restrictions_version_nonnegative CHECK (restrictions_version >= 0)
+            sql: ALTER TABLE accounts ADD CONSTRAINT chk_accounts_restrictions_version_initialized CHECK (restrictions_version >= -1)
         - addForeignKeyConstraint:
             baseTableName: accounts
             baseColumnNames: generation_id
