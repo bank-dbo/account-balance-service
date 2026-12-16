@@ -51,6 +51,12 @@ spring:
             - bank-api
 
 app:
+  abs:
+    grpc:
+      host: ${ABS_GRPC_HOST:localhost}
+      port: ${ABS_GRPC_PORT:9090}
+      plaintext: ${ABS_GRPC_PLAINTEXT:true}
+      deadline: ${ABS_GRPC_DEADLINE:2s}
   kafka:
     consumer:
       generation-group-prefix: ${ACCOUNT_STATE_GENERATION_CONSUMER_GROUP_PREFIX:account-balance-service}
