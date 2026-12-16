@@ -13,6 +13,8 @@ import ru.arman.account.entity.AccountEntity;
 public interface AccountRepository extends JpaRepository<AccountEntity, AccountEntity.AccountId> {
     List<AccountEntity> findAllByGenerationIdAndCustomerIdAndIsDeletedFalseOrderByCreatedAtDesc(UUID generationId, UUID customerId);
 
+    Optional<AccountEntity> findByAccountIdAndGenerationId(UUID accountId, UUID generationId);
+
     Optional<AccountEntity> findByAccountIdAndGenerationIdAndCustomerId(
             UUID accountId, UUID generationId, UUID customerId);
 
