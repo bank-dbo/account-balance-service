@@ -12,6 +12,7 @@ import ru.arman.account.entity.ProjectionGenerationPartitionProgressId;
 import ru.arman.account.repository.ProjectionGenerationPartitionProgressRepository;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ConcurrentMap;
 import lombok.extern.slf4j.Slf4j;
@@ -38,6 +39,7 @@ public class ProjectionGenerationKafkaContainerManager {
     private final ConcurrentMap<UUID, ConcurrentMessageListenerContainer<Object, Object>> containers =
             new ConcurrentHashMap<>();
     private final ConcurrentMap<UUID, Boolean> buildingRoles = new ConcurrentHashMap<>();
+    private final ConcurrentMap<UUID, AtomicBoolean> checkpointBlocked = new ConcurrentHashMap<>();
 
     public ProjectionGenerationKafkaContainerManager(
             ConsumerFactory<Object, Object> consumerFactory,
@@ -110,6 +112,7 @@ public class ProjectionGenerationKafkaContainerManager {
                     }
                 }
             });
+            checkpointBlocked.put(generationId, new AtomicBoolean(false));
             properties.setMessageListener((MessageListener<Object, Object>) record -> {
                 ConsumerRecord<String, JsonNode> typedRecord = new ConsumerRecord<>(
                         record.topic(),
@@ -118,7 +121,13 @@ public class ProjectionGenerationKafkaContainerManager {
                         (String) record.key(),
                         (JsonNode) record.value()
                 );
-                eventConsumer.consume(generationId, building, typedRecord);
+                try {
+                    eventConsumer.consume(generationId, building, typedRecord);
+                    checkpointBlocked.get(generationId).set(false);
+                } catch (RuntimeException exception) {
+                    checkpointBlocked.get(generationId).set(true);
+                    throw exception;
+                }
             });
 
             ConcurrentMessageListenerContainer<Object, Object> container =
@@ -156,6 +165,7 @@ public class ProjectionGenerationKafkaContainerManager {
         stopContainerAndWait(generationId, container);
         containers.remove(generationId, container);
         buildingRoles.remove(generationId);
+        checkpointBlocked.remove(generationId);
         log.info("Stopped projection Kafka container: generation={}", generationId);
     }
 
@@ -180,6 +190,11 @@ public class ProjectionGenerationKafkaContainerManager {
     @PreDestroy
     public synchronized void stopAll() {
         containers.keySet().forEach(this::stop);
+    }
+
+    public boolean isSafeToCheckpoint(UUID generationId) {
+        AtomicBoolean blocked = checkpointBlocked.get(generationId);
+        return blocked != null && !blocked.get();
     }
 
     public synchronized boolean isRunning(UUID generationId) {
