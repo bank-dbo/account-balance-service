@@ -82,6 +82,7 @@ Common overrides:
 - `ACCOUNT_STATE_SNAPSHOT_DATA_TOPIC`
 - `ACCOUNT_STATE_SNAPSHOT_CONTROL_TOPIC`
 - `ACCOUNT_STATE_SNAPSHOT_RESPONSE_TIMEOUT` (default `2m`) and `ACCOUNT_STATE_SNAPSHOT_RESPONSE_CHECK_INTERVAL` (default `30000` ms)
+- `ACCOUNT_STATE_SNAPSHOT_VALIDATION_CHECK_INTERVAL` (default `1000` ms)
 
 The service listens on port `8282`. Actuator exposes health, info and Prometheus metrics. The readiness health group includes the active projection: an unresolved DLT failure marks an active generation `DEGRADED` and makes readiness return HTTP 503. Liveness remains independent, so the process is not restarted solely because projection data is degraded.
 
