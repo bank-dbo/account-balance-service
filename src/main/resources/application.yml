@@ -63,6 +63,7 @@ app:
     snapshot-request-publish-interval: ${ACCOUNT_STATE_SNAPSHOT_REQUEST_PUBLISH_INTERVAL:5000}
     snapshot-response-timeout: ${ACCOUNT_STATE_SNAPSHOT_RESPONSE_TIMEOUT:2m}
     snapshot-response-check-interval: ${ACCOUNT_STATE_SNAPSHOT_RESPONSE_CHECK_INTERVAL:30000}
+    snapshot-validation-check-interval: ${ACCOUNT_STATE_SNAPSHOT_VALIDATION_CHECK_INTERVAL:1000}
 
 management:
   endpoints:
