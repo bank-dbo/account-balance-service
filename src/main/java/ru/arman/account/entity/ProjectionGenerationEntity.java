@@ -26,6 +26,9 @@ public class ProjectionGenerationEntity {
     @Column(name = "health_status", nullable = false, length = 20)
     private String healthStatus = "HEALTHY";
 
+    @Column(name = "health_reason", columnDefinition = "TEXT")
+    private String healthReason;
+
     @Column(name = "snapshot_id", length = 128)
     private String snapshotId;
 
