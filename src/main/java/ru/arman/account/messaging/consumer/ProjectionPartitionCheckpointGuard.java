@@ -10,7 +10,7 @@ import org.springframework.stereotype.Component;
 public class ProjectionPartitionCheckpointGuard {
     private final ConcurrentMap<PartitionKey, PartitionState> states = new ConcurrentHashMap<>();
 
-    public void initializeDltState(UUID generationId, String topic, int partition, boolean unresolvedDlt) {
+    public synchronized void initializeDltState(UUID generationId, String topic, int partition, boolean unresolvedDlt) {
         PartitionState state = state(generationId, topic, partition);
         state.unresolvedDlt.set(unresolvedDlt);
         state.processingFailed.set(false);
@@ -24,7 +24,7 @@ public class ProjectionPartitionCheckpointGuard {
         state(generationId, topic, partition).processingFailed.set(false);
     }
 
-    public void markDltUnresolved(UUID generationId, String topic, int partition) {
+    public synchronized void markDltUnresolved(UUID generationId, String topic, int partition) {
         PartitionState state = state(generationId, topic, partition);
         state.unresolvedDlt.set(true);
         // The listener has now recovered the failed source record to DLT. The
@@ -32,7 +32,7 @@ public class ProjectionPartitionCheckpointGuard {
         state.processingFailed.set(false);
     }
 
-    public void setDltUnresolved(UUID generationId, String topic, int partition, boolean unresolved) {
+    public synchronized void setDltUnresolved(UUID generationId, String topic, int partition, boolean unresolved) {
         state(generationId, topic, partition).unresolvedDlt.set(unresolved);
     }
 
