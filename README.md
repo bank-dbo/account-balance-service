@@ -89,7 +89,12 @@ DLT operations:
 - Replay is generation-scoped and uses the normal account projection consumer. The projection update, processed-event deduplication, partition progress and DLT resolution are committed in one PostgreSQL transaction.
 - An earlier unresolved failure in the same topic partition must be replayed first. This preserves partition order for dependent account/balance events.
 - Replay is allowed only for `ACTIVE`, `CATCHING_UP` and `READY_TO_ACTIVATE` generations. A successful replay marks the failure `RESOLVED`; a processing exception rolls back both the projection change and the resolution.
-- Binary/deserialization-failure payloads are not automatically replayed by this endpoint. They remain unresolved and require a separately audited repair workflow. Never edit the stored original payload silently.
+- Binary/deserialization-failure payloads are not automatically replayed by this endpoint. They remain unresolved and require an audited repair.
+- `POST /internal/api/v1/projection-generations/{generationId}/dlt-failures/repair` accepts the original Kafka position, replacement key/payload and mandatory repair reason. The operator identity is taken from the authenticated security context, not from the request.
+- Every repair attempt is stored in `projection_generation_dlt_repair` with its replacement data, reason, operator, timestamp and outcome. The original DLT payload/key are never overwritten.
+- A successful repair applies the corrected event through the normal projection consumer and marks both the DLT failure and audit attempt as resolved/applied in the same transaction. A failed attempt remains in the audit history with status `FAILED`, while the original DLT failure stays unresolved.
+- `GET /internal/api/v1/projection-generations/{generationId}/dlt-repairs` returns the repair history. These endpoints require `SCOPE_projection.admin`.
+- The repaired Kafka key must match the event's `accountId`; the corrected payload must be a JSON object and pass normal domain validation during replay.
 
 An unresolved DLT failure blocks generation readiness.
 
