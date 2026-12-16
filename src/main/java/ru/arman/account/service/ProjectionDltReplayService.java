@@ -10,10 +10,13 @@ import lombok.RequiredArgsConstructor;
 import org.apache.kafka.clients.consumer.ConsumerRecord;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionSynchronization;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
 import ru.arman.account.entity.ProjectionGenerationDltFailureEntity;
 import ru.arman.account.entity.ProjectionGenerationDltFailureEntity.DltFailureId;
 import ru.arman.account.entity.ProjectionGenerationEntity;
 import ru.arman.account.messaging.consumer.AccountProjectionEventConsumer;
+import ru.arman.account.messaging.consumer.ProjectionGenerationKafkaContainerManager;
 import ru.arman.account.repository.ProjectionGenerationDltFailureRepository;
 import ru.arman.account.repository.ProjectionGenerationRepository;
 
@@ -29,6 +32,7 @@ public class ProjectionDltReplayService {
     private final ProjectionGenerationDltFailureRepository failureRepository;
     private final ProjectionGenerationRepository generationRepository;
     private final AccountProjectionEventConsumer eventConsumer;
+    private final ProjectionGenerationKafkaContainerManager containerManager;
     private final ObjectMapper objectMapper;
 
     @Transactional(readOnly = true)
@@ -109,6 +113,15 @@ public class ProjectionDltReplayService {
         failure.setStatus(RESOLVED);
         failure.setResolvedAt(Instant.now());
         failure.setResolutionNote("Successfully replayed by an authorized operator");
-        return failureRepository.save(failure);
+        ProjectionGenerationDltFailureEntity resolvedFailure = failureRepository.save(failure);
+
+        // Do not release the consumer's checkpoint guard until the database transaction commits.
+        TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
+            @Override
+            public void afterCommit() {
+                containerManager.markPartitionRecovered(generationId, topic, partition);
+            }
+        });
+        return resolvedFailure;
     }
 }
