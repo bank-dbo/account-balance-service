@@ -105,22 +105,28 @@ public class ProjectionGenerationKafkaContainerManager {
                     for (TopicPartition partition : partitions) {
                         var id = new ProjectionGenerationPartitionProgressId(
                                 generationId, partition.topic(), partition.partition());
-                        long nextOffset = progressRepository.findById(id)
+                        long persistedNextOffset = progressRepository.findById(id)
                                 .map(progress -> progress.getNextOffsetToProcess())
                                 .orElseThrow(() -> new IllegalStateException(
                                         "No persisted starting offset for generation " + generationId
                                                 + ", topic " + partition.topic()
                                                 + ", partition " + partition.partition()));
                         synchronized (checkpointGuard) {
-                            boolean unresolvedDlt = dltFailureRepository
-                                    .countByIdGenerationIdAndIdTopicAndIdPartitionIdAndStatus(
-                                            generationId, partition.topic(), partition.partition(), "UNRESOLVED") > 0;
+                            var firstUnresolvedDlt = dltFailureRepository
+                                    .findFirstByIdGenerationIdAndIdTopicAndIdPartitionIdAndStatusOrderByIdRecordOffsetAsc(
+                                            generationId, partition.topic(), partition.partition(), "UNRESOLVED");
+                            boolean unresolvedDlt = firstUnresolvedDlt.isPresent();
+                            long nextOffset = firstUnresolvedDlt
+                                    .map(failure -> Math.min(
+                                            persistedNextOffset, failure.getId().getRecordOffset()))
+                                    .orElse(persistedNextOffset);
                             checkpointGuard.initializeDltState(
                                     generationId, partition.topic(), partition.partition(), unresolvedDlt);
+                            consumer.seek(partition, nextOffset);
+                            log.info("Seeking projection consumer: generation={}, topic={}, partition={}, offset={}, persistedOffset={}, unresolvedDlt={}",
+                                    generationId, partition.topic(), partition.partition(), nextOffset,
+                                    persistedNextOffset, unresolvedDlt);
                         }
-                        consumer.seek(partition, nextOffset);
-                        log.info("Seeking projection consumer: generation={}, topic={}, partition={}, offset={}",
-                                generationId, partition.topic(), partition.partition(), nextOffset);
                         assigned.countDown();
                     }
                 }
