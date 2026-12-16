@@ -9,11 +9,13 @@ import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.server.ResponseStatusException;
 import ru.arman.account.dto.AccountBalanceResponse;
 import ru.arman.account.dto.AccountResponse;
+import ru.arman.account.dto.AccountRestrictionResponse;
 import ru.arman.account.entity.AccountBalanceEntity;
 import ru.arman.account.entity.AccountEntity;
 import ru.arman.account.entity.ProjectionControlEntity;
 import ru.arman.account.repository.AccountBalanceRepository;
 import ru.arman.account.repository.AccountRepository;
+import ru.arman.account.repository.AccountRestrictionsRepository;
 import ru.arman.account.repository.ProjectionSnapshotManifestRepository;
 import ru.arman.account.repository.ProjectionSnapshotPartitionRepository;
 import ru.arman.account.repository.ProjectionSnapshotRequestRepository;
@@ -26,6 +28,7 @@ public class AccountQueryService {
 
     private final AccountRepository accountRepository;
     private final AccountBalanceRepository balanceRepository;
+    private final AccountRestrictionsRepository restrictionsRepository;
     private final ProjectionControlRepository projectionControlRepository;
     private final ProjectionSnapshotRequestRepository snapshotRequestRepository;
     private final ProjectionSnapshotManifestRepository snapshotManifestRepository;
@@ -41,6 +44,21 @@ public class AccountQueryService {
     @Transactional(readOnly = true)
     public AccountResponse findAccount(UUID accountId, UUID customerId) {
         return toAccountResponse(findOwnedAccount(accountId, customerId));
+    }
+
+    @Transactional(readOnly = true)
+    public List<AccountRestrictionResponse> findRestrictions(UUID accountId, UUID customerId) {
+        AccountEntity account = findOwnedAccount(accountId, customerId);
+        return restrictionsRepository.findAllByGenerationIdAndAccountId(
+                        account.getGenerationId(), accountId)
+                .stream()
+                .map(restriction -> new AccountRestrictionResponse(
+                        restriction.getRestrictionId(),
+                        restriction.getRestrictionType(),
+                        restriction.getReasonCode(),
+                        restriction.getDescription(),
+                        restriction.getStartedAt()))
+                .toList();
     }
 
     @Transactional(readOnly = true)
@@ -90,8 +108,20 @@ public class AccountQueryService {
     }
 
     private AccountResponse toAccountResponse(AccountEntity account) {
+        List<AccountRestrictionResponse> restrictions =
+                restrictionsRepository.findAllByGenerationIdAndAccountId(
+                                account.getGenerationId(), account.getAccountId())
+                        .stream()
+                        .map(restriction -> new AccountRestrictionResponse(
+                                restriction.getRestrictionId(),
+                                restriction.getRestrictionType(),
+                                restriction.getReasonCode(),
+                                restriction.getDescription(),
+                                restriction.getStartedAt()))
+                        .toList();
+
         return new AccountResponse(account.getAccountId(), account.getAccountNumberMasked(),
                 account.getAccountType(), account.getCurrency(), account.getStatus(), account.getOpenedAt(),
-                account.getClosedAt(), account.getAccountVersion(), account.getAbsUpdatedAt());
+                account.getClosedAt(), account.getAccountVersion(), account.getAbsUpdatedAt(), restrictions);
     }
 }
