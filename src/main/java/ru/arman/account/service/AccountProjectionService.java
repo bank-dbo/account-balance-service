@@ -204,7 +204,7 @@ public class AccountProjectionService {
             return;
         }
 
-        if (newAccountProjection || event.restrictionsVersion() > account.getRestrictionsVersion()) {
+        if (event.restrictionsVersion() > account.getRestrictionsVersion()) {
             restrictionsRepository.deleteAllByGenerationIdAndAccountId(generationId, event.accountId());
             for (AccountRestrictionsSnapshotEvent.RestrictionData data : event.restrictions()) {
                 AccountRestrictionsEntity restriction = new AccountRestrictionsEntity();
