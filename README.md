@@ -33,6 +33,8 @@ The live topic accepts two full-state event types:
 - `ACCOUNT_SNAPSHOT`: `eventType`, stable `eventId`, `sourceSystem=ABS`, `accountId`, `customerId`, masked account number, account type, currency, status, opened/closed timestamps, `deleted`, `deletedAt`, `accountVersion` and `occurredAt`.
 - `BALANCE_SNAPSHOT`: `eventType`, stable `eventId`, `sourceSystem=ABS`, `accountId`, `currentBalance`, `availableBalance`, `blockedAmount`, `balanceVersion` and `occurredAt`.
 
+All three live balance amounts must be plain decimal strings (not JSON numbers or exponent notation), with no more than four fractional digits and at most fifteen integer digits, matching PostgreSQL `NUMERIC(19,4)`. Snapshot balance amounts follow the same wire format.
+
 Every live record key must exactly match the UUID in its `accountId` payload field. Account and balance versions are independent monotonic version domains. Repeated delivery of the same logical event must retain its `eventId`. A higher version replaces the corresponding projection; a lower version is stale and ignored. Different payloads for the same version are treated as inconsistent source data and sent through the normal retry/DLT path.
 
 Account deletion is a versioned `ACCOUNT_SNAPSHOT` tombstone: `deleted=true` requires `deletedAt`, while a non-deleted account uses `deleted=false` and `deletedAt=null`. DBO retains the tombstone in PostgreSQL to prevent stale events from recreating the account, but excludes deleted accounts from customer-facing read APIs.
