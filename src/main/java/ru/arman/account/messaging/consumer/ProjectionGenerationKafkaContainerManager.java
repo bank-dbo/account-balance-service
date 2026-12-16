@@ -203,7 +203,13 @@ public class ProjectionGenerationKafkaContainerManager {
     }
 
     public void markPartitionRecovered(UUID generationId, String topic, int partition) {
-        checkpointGuard.markDltResolved(generationId, topic, partition);
+        // Re-read durable state after replay commit instead of trusting a count
+        // captured earlier in the replay transaction. A concurrent new DLT
+        // incident must never be accidentally unblocked by a stale zero count.
+        boolean unresolvedDlt = dltFailureRepository
+                .countByIdGenerationIdAndIdTopicAndIdPartitionIdAndStatus(
+                        generationId, topic, partition, "UNRESOLVED") > 0;
+        checkpointGuard.setDltUnresolved(generationId, topic, partition, unresolvedDlt);
     }
 
     public boolean isSafeToCheckpoint(UUID generationId, TopicPartition partition) {
