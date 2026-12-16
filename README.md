@@ -67,7 +67,7 @@ Common overrides:
 - `ACCOUNT_STATE_SNAPSHOT_DATA_TOPIC`
 - `ACCOUNT_STATE_SNAPSHOT_CONTROL_TOPIC`
 
-The service listens on port `8282`. Actuator exposes health, info and Prometheus metrics.
+The service listens on port `8282`. Actuator exposes health, info and Prometheus metrics. The readiness health group includes the active projection: an unresolved DLT failure marks an active generation `DEGRADED` and makes readiness return HTTP 503. Liveness remains independent, so the process is not restarted solely because projection data is degraded.
 
 ## Data ownership and correctness
 
@@ -96,6 +96,6 @@ DLT operations:
 - `GET /internal/api/v1/projection-generations/{generationId}/dlt-repairs` returns the repair history. These endpoints require `SCOPE_projection.admin`.
 - The repaired Kafka key must match the event's `accountId`; the corrected payload must be a JSON object and pass normal domain validation during replay.
 
-An unresolved DLT failure blocks generation readiness.
+An unresolved DLT failure blocks a building generation from becoming ready. If the affected generation is active, it remains the read-serving generation but is marked `DEGRADED`; the readiness health group reports HTTP 503 while liveness remains unaffected. Successful replay restores `HEALTHY` only after all DLT failures for that generation are resolved and only when the health reason is DLT-related. The generation admin status endpoint exposes `healthStatus` and `healthReason` separately from the lifecycle `status`.
 
 Build and runtime verification are intentionally not run as part of repository editing.
