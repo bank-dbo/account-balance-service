@@ -54,14 +54,28 @@ public class AccountProjectionEventConsumer {
             case ACCOUNT_SNAPSHOT -> process(payload, AccountSnapshotEvent.class, event ->
                     projectionService.applyAccountSnapshot(
                             event, generationId, record.topic(), record.partition(), record.offset()));
-            case BALANCE_SNAPSHOT -> process(payload, AccountBalanceSnapshotEvent.class, event ->
-                    projectionService.applyBalanceSnapshot(
-                            event, generationId, record.topic(), record.partition(), record.offset()));
+            case BALANCE_SNAPSHOT -> {
+                validateMonetaryStrings(payload);
+                process(payload, AccountBalanceSnapshotEvent.class, event ->
+                        projectionService.applyBalanceSnapshot(
+                                event, generationId, record.topic(), record.partition(), record.offset()));
+            }
             default -> throw new IllegalArgumentException("Unsupported account state event type: " + eventType);
         }
 
         log.debug("Projection event consumed: topic={}, partition={}, offset={}, generation={}, building={}",
                 record.topic(), record.partition(), record.offset(), generationId, building);
+    }
+
+    private void validateMonetaryStrings(JsonNode payload) {
+        for (String field : new String[]{"currentBalance", "availableBalance", "blockedAmount"}) {
+            JsonNode amount = payload.get(field);
+            if (amount == null || !amount.isTextual()
+                    || !amount.asText().matches("-?(?:0|[1-9]\\d*)(?:\\.\\d{1,4})?")) {
+                throw new IllegalArgumentException(
+                        "Live balance field '" + field + "' must be a plain decimal string with at most 4 decimals");
+            }
+        }
     }
 
     private <T extends AccountStateEvent> void process(
