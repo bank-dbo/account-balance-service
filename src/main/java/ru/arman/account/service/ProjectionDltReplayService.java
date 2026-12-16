@@ -26,6 +26,10 @@ public class ProjectionDltReplayService {
     private static final String UNRESOLVED = "UNRESOLVED";
     private static final String RESOLVED = "RESOLVED";
     private static final String ACTIVE = "ACTIVE";
+    private static final String BUILDING = "BUILDING";
+    private static final String SNAPSHOT_REQUESTED = "SNAPSHOT_REQUESTED";
+    private static final String SNAPSHOT_LOADING = "SNAPSHOT_LOADING";
+    private static final String SNAPSHOT_VALIDATING = "SNAPSHOT_VALIDATING";
     private static final String CATCHING_UP = "CATCHING_UP";
     private static final String READY_TO_ACTIVATE = "READY_TO_ACTIVATE";
 
@@ -70,7 +74,8 @@ public class ProjectionDltReplayService {
                 .orElseThrow(() -> new IllegalArgumentException("Projection generation not found: " + generationId));
         boolean building = switch (generation.getStatus()) {
             case ACTIVE -> false;
-            case CATCHING_UP, READY_TO_ACTIVATE -> true;
+            case BUILDING, SNAPSHOT_REQUESTED, SNAPSHOT_LOADING, SNAPSHOT_VALIDATING,
+                    CATCHING_UP, READY_TO_ACTIVATE -> true;
             default -> throw new IllegalStateException(
                     "DLT replay is not allowed for generation status " + generation.getStatus());
         };
