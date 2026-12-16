@@ -21,6 +21,11 @@ public class ProjectionSnapshotRequestService {
     public UUID requestSnapshot(UUID generationId, String reason) {
         ProjectionSnapshotRequestEntity existing = requestRepository.findByGenerationId(generationId).orElse(null);
         if (existing != null) {
+            if (existing.getLiveStartOffsets() == null
+                    || existing.getSnapshotDataStartOffsets() == null
+                    || existing.getSnapshotControlStartOffsets() == null) {
+                offsetCaptureService.capture(existing.getRequestId());
+            }
             return existing.getRequestId();
         }
 
