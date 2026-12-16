@@ -61,6 +61,11 @@ public class SnapshotDataKafkaContainerManager {
         if (generationId == null) {
             throw new IllegalArgumentException("Projection generation ID must not be null");
         }
+        long expectedPartitions = progressRepository.countPartitions(generationId, topic);
+        if (expectedPartitions <= 0) {
+            throw new IllegalStateException("No persisted snapshot-data partitions for generation " + generationId);
+        }
+        CountDownLatch assigned = new CountDownLatch(Math.toIntExact(expectedPartitions));
         containers.compute(generationId, (id, existing) -> {
             if (existing != null && existing.isRunning()) {
                 return existing;
@@ -86,6 +91,7 @@ public class SnapshotDataKafkaContainerManager {
                         consumer.seek(partition, nextOffset);
                         log.info("Seeking snapshot data consumer: generation={}, partition={}, offset={}",
                                 generationId, partition.partition(), nextOffset);
+                        assigned.countDown();
                     }
                 }
             });
@@ -102,6 +108,18 @@ public class SnapshotDataKafkaContainerManager {
             container.setCommonErrorHandler(errorHandler);
             container.setBeanName("snapshot-data-" + generationId);
             container.start();
+            try {
+                if (!assigned.await(stopTimeout.toMillis(), TimeUnit.MILLISECONDS)) {
+                    stopAndWait(generationId, container);
+                    throw new IllegalStateException("Timed out waiting for snapshot-data partition assignment for "
+                            + generationId);
+                }
+            } catch (InterruptedException exception) {
+                stopAndWait(generationId, container);
+                Thread.currentThread().interrupt();
+                throw new IllegalStateException("Interrupted while waiting for snapshot-data partition assignment",
+                        exception);
+            }
             log.info("Started snapshot data Kafka container: generation={}, topic={}", generationId, topic);
             return container;
         });
