@@ -13,6 +13,9 @@ import org.apache.kafka.clients.consumer.ConsumerRecord;
 import org.apache.kafka.common.header.Header;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionSynchronization;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
+import ru.arman.account.messaging.consumer.ProjectionPartitionCheckpointGuard;
 import ru.arman.account.entity.ProjectionGenerationDltFailureEntity;
 import ru.arman.account.entity.ProjectionGenerationDltFailureEntity.DltFailureId;
 import ru.arman.account.entity.ProjectionGenerationEntity;
@@ -30,6 +33,7 @@ public class ProjectionDltFailureService {
 
     private final ProjectionGenerationDltFailureRepository failureRepository;
     private final ProjectionGenerationRepository generationRepository;
+    private final ProjectionPartitionCheckpointGuard checkpointGuard;
     private final ObjectMapper objectMapper;
 
     @Transactional
@@ -95,6 +99,15 @@ public class ProjectionDltFailureService {
             }
             generationRepository.save(generation);
         }
+
+        // Keep the partition checkpoint blocked until every DLT record in this
+        // partition is replayed. Apply the in-memory guard only after the DB commit.
+        TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
+            @Override
+            public void afterCommit() {
+                checkpointGuard.markDltUnresolved(generationId, record.topic(), record.partition());
+            }
+        });
 
         log.warn(
                 "Kafka record marked as unresolved DLT failure: generation={}, topic={}, partition={}, offset={}",
