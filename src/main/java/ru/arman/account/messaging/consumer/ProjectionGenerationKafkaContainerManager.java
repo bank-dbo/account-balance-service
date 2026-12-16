@@ -4,6 +4,12 @@ import com.fasterxml.jackson.databind.JsonNode;
 import jakarta.annotation.PreDestroy;
 import java.time.Duration;
 import java.util.UUID;
+import java.util.Collection;
+import org.apache.kafka.clients.consumer.Consumer;
+import org.apache.kafka.common.TopicPartition;
+import org.springframework.kafka.listener.ConsumerAwareRebalanceListener;
+import ru.arman.account.entity.ProjectionGenerationPartitionProgressId;
+import ru.arman.account.repository.ProjectionGenerationPartitionProgressRepository;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.ConcurrentHashMap;
@@ -24,6 +30,7 @@ public class ProjectionGenerationKafkaContainerManager {
     private final ConsumerFactory<Object, Object> consumerFactory;
     private final DefaultErrorHandler errorHandler;
     private final AccountProjectionEventConsumer eventConsumer;
+    private final ProjectionGenerationPartitionProgressRepository progressRepository;
     private final String topic;
     private final String groupPrefix;
     private final Duration stopTimeout;
@@ -35,6 +42,7 @@ public class ProjectionGenerationKafkaContainerManager {
             ConsumerFactory<Object, Object> consumerFactory,
             DefaultErrorHandler errorHandler,
             AccountProjectionEventConsumer eventConsumer,
+            ProjectionGenerationPartitionProgressRepository progressRepository,
             @Value("${app.kafka.topics.account-state-updates:account-state-updates}") String topic,
             @Value("${app.kafka.consumer.generation-group-prefix:account-balance-service}") String groupPrefix,
             @Value("${app.kafka.consumer.stop-timeout:30s}") Duration stopTimeout
@@ -42,6 +50,7 @@ public class ProjectionGenerationKafkaContainerManager {
         this.consumerFactory = consumerFactory;
         this.errorHandler = errorHandler;
         this.eventConsumer = eventConsumer;
+        this.progressRepository = progressRepository;
         this.topic = topic;
         this.groupPrefix = groupPrefix;
         this.stopTimeout = stopTimeout;
@@ -75,6 +84,24 @@ public class ProjectionGenerationKafkaContainerManager {
             ContainerProperties properties = new ContainerProperties(topic);
             properties.setGroupId(groupId);
             properties.setAckMode(ContainerProperties.AckMode.RECORD);
+            properties.setConsumerRebalanceListener(new ConsumerAwareRebalanceListener() {
+                @Override
+                public void onPartitionsAssigned(Consumer<?, ?> consumer, Collection<TopicPartition> partitions) {
+                    for (TopicPartition partition : partitions) {
+                        var id = new ProjectionGenerationPartitionProgressId(
+                                generationId, partition.topic(), partition.partition());
+                        long nextOffset = progressRepository.findById(id)
+                                .map(progress -> progress.getNextOffsetToProcess())
+                                .orElseThrow(() -> new IllegalStateException(
+                                        "No persisted starting offset for generation " + generationId
+                                                + ", topic " + partition.topic()
+                                                + ", partition " + partition.partition()));
+                        consumer.seek(partition, nextOffset);
+                        log.info("Seeking projection consumer: generation={}, topic={}, partition={}, offset={}",
+                                generationId, partition.topic(), partition.partition(), nextOffset);
+                    }
+                }
+            });
             properties.setMessageListener((MessageListener<Object, Object>) record -> {
                 ConsumerRecord<String, JsonNode> typedRecord = new ConsumerRecord<>(
                         record.topic(),
