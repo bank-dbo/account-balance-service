@@ -11,7 +11,7 @@ This document describes the contract expected by DBO. The ABS publisher is exter
 | `account-state-snapshot-data` | ABS → DBO snapshot records | `accountId` |
 | `account-state-snapshot-control` | ABS → DBO lifecycle/manifest | `requestId` |
 
-The topic names are configurable in DBO. All topics must exist before the application starts. The snapshot data and control topics must retain records long enough for a DBO generation to finish or resume its import.
+The topic names are configurable in DBO. All topics must exist before the application starts. The snapshot data topic must use `cleanup.policy=delete` (not compaction) and both snapshot topics must retain records long enough for every DBO generation to finish or resume its import. Otherwise a later export could compact or expire records that an earlier generation has not consumed yet.
 
 ## Request
 
