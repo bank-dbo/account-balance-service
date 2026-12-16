@@ -33,6 +33,7 @@ The live and snapshot-data record key is `accountId`; request and control keys a
 4. Snapshot data is applied transactionally with event deduplication, per-partition progress, record count and rolling checksum.
 5. The control manifest is validated against the consumed snapshot records. A completed control message alone does not mean snapshot loading is complete.
 6. The building generation consumes live events from its captured live start offsets and catches up while the active generation continues serving reads.
+   Kafka offsets are not assumed to be contiguous. After an empty poll, the live consumer persists its actual consumer position; this safely advances over offset gaps only after all records from the preceding poll have completed. Catch-up also verifies the persisted partition set against Kafka metadata and checks that required history has not expired.
 7. Activation pauses both generation consumers, waits for in-flight processing, verifies the building generation is not behind the active generation in any live partition, and switches the active pointer in one database transaction.
 8. If activation fails before the transaction commits, the previous active consumer is resumed. If the commit succeeded, startup and recovery use the new active pointer from PostgreSQL.
 
