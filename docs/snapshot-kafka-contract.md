@@ -45,6 +45,16 @@ The record has `messageType=ACCOUNT_STATE_SNAPSHOT`, `schemaVersion=1`, `request
 
 The ABS snapshot and live stream must use the same per-account version domains. Each `eventId` must be globally unique per logical event across the live and snapshot streams; retries of one logical event must retain the same `eventId`. A snapshot record must represent a consistent account-and-balance state. Every change not represented by that record must eventually be emitted to the live stream with a higher corresponding version. Deletion is terminal for an `accountId`: after emitting a deleted account state, ABS must never emit a later non-deleted state for that ID. A genuinely new account receives a new `accountId`. A deleted account must be represented explicitly; absence from the snapshot is not a deletion signal.
 
+## Live account-state updates
+
+Live events on `account-state-updates` use `accountId` as the Kafka key. ABS must publish changes for one account using the same key and monotonically increasing version in the corresponding version domain. Account metadata (including account status) is versioned by `accountVersion`; monetary state (`currentBalance`, `availableBalance`, and `blockedAmount`) is versioned independently by `balanceVersion`.
+
+A block or unblock operation that changes any monetary field must produce a `BALANCE_SNAPSHOT` with a `balanceVersion` greater than the previous balance state. If the operation also changes account metadata such as `status`, ABS must additionally publish an `ACCOUNT_SNAPSHOT` with a greater `accountVersion`. The two version counters are independent; one must not be used as a substitute for the other.
+
+DBO applies a balance event only when its `balanceVersion` is greater than the version stored in the projection. A lower version is stale and must not overwrite newer data. An event with the same version and identical monetary values is treated as an idempotent duplicate; the same version with different monetary values is a consistency conflict and is sent through the configured retry/DLT error handling. The same rules apply to account metadata using `accountVersion`.
+
+Consequently, if an unblock event with `balanceVersion=11` is applied before a delayed block event with `balanceVersion=10`, the delayed event cannot restore the old blocked balance. Kafka partition ordering by `accountId` is useful, but version checks remain mandatory because retries, replays, and recovery can cause old records to be encountered again.
+
 ## Control messages
 
 All control records use `requestId` as the Kafka key and include `schemaVersion=1`, `requestId`, `sourceSystem=ABS`, and the requested scope.
