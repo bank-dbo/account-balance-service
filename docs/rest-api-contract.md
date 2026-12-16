@@ -10,11 +10,25 @@ Returns accounts belonging to the authenticated customer from the PostgreSQL pro
 
 ## GET /accounts/{accountId}
 
-Returns an account only when both `account_id` and JWT `customerId` match the local projection. Unknown and foreign accounts both return `404` to avoid disclosing account existence.
+Returns an account only when both `account_id` and JWT `customerId` match the local projection. The response includes the currently active `restrictions` array. Unknown and foreign accounts both return `404` to avoid disclosing account existence.
+
+## GET /accounts/{accountId}/restrictions
+
+Returns the currently active restrictions for an account owned by the authenticated customer. An empty array means that no active restrictions are present. Unknown and foreign accounts both return `404`. Lifted restrictions are not retained in this projection and are not returned; their history remains the responsibility of ABS or a dedicated audit service.
+
+Each restriction contains `restrictionId`, `restrictionType`, `reasonCode`, optional `description`, and `startedAt`.
 
 ## GET /accounts/{accountId}/balance
 
 Returns the balance projection for an account owned by the authenticated customer. Unknown account or missing balance projection returns `404`.
+
+## Account response fields
+
+The account response includes the existing account fields and:
+
+- `restrictions` — an array of currently active restrictions, with the same shape as the dedicated restrictions endpoint.
+
+The account list retrieves restrictions in bulk to avoid one database query per account.
 
 ## Account balance response fields
 
