@@ -9,6 +9,9 @@ import ru.arman.account.entity.ProjectionControlEntity;
 import ru.arman.account.entity.ProjectionGenerationEntity;
 import ru.arman.account.repository.ProjectionControlRepository;
 import ru.arman.account.repository.ProjectionGenerationRepository;
+import ru.arman.account.repository.ProjectionSnapshotManifestRepository;
+import ru.arman.account.repository.ProjectionSnapshotPartitionRepository;
+import ru.arman.account.repository.ProjectionSnapshotRequestRepository;
 
 @Component("projectionHealthIndicator")
 @RequiredArgsConstructor
@@ -16,9 +19,14 @@ public class ProjectionHealthIndicator implements HealthIndicator {
     private static final String CONTROL_KEY = "ACCOUNT_STATE";
     private static final String ACTIVE = "ACTIVE";
     private static final String HEALTHY = "HEALTHY";
+    private static final String COMPLETED = "COMPLETED";
+    private static final String VALID = "VALID";
 
     private final ProjectionControlRepository controlRepository;
     private final ProjectionGenerationRepository generationRepository;
+    private final ProjectionSnapshotRequestRepository snapshotRequestRepository;
+    private final ProjectionSnapshotManifestRepository snapshotManifestRepository;
+    private final ProjectionSnapshotPartitionRepository snapshotPartitionRepository;
 
     @Override
     public Health health() {
@@ -39,18 +47,51 @@ public class ProjectionHealthIndicator implements HealthIndicator {
         }
 
         if (!HEALTHY.equals(generation.getHealthStatus())) {
+            String reason = generation.getHealthReason() != null
+                    ? generation.getHealthReason()
+                    : generation.getLastError();
             return Health.status("DEGRADED")
                     .withDetail("generationId", generationId)
                     .withDetail("generationStatus", generation.getStatus())
                     .withDetail("healthStatus", generation.getHealthStatus())
-                    .withDetail("reason", generation.getHealthReason())
+                    .withDetail("reason", reason)
                     .build();
+        }
+
+        var request = snapshotRequestRepository.findByGenerationId(generationId).orElse(null);
+        if (request == null || !COMPLETED.equals(request.getStatus())) {
+            return degraded(generationId, "Initial account snapshot has not completed");
+        }
+
+        var manifest = snapshotManifestRepository.findById(request.getRequestId()).orElse(null);
+        if (manifest == null) {
+            return degraded(generationId, "Completed snapshot manifest is missing");
+        }
+
+        var partitions = snapshotPartitionRepository.findAllByIdRequestId(request.getRequestId());
+        if (partitions.size() != manifest.getPartitionCount()
+                || partitions.stream().anyMatch(partition -> !VALID.equals(partition.getValidationStatus()))) {
+            return degraded(generationId, "Snapshot partitions have not all passed validation");
+        }
+
+        long validatedAccountCount = partitions.stream()
+                .map(partition -> partition.getActualRecordCount())
+                .reduce(0L, Math::addExact);
+        if (validatedAccountCount != manifest.getTotalAccounts()) {
+            return degraded(generationId, "Validated snapshot account count does not match the manifest");
         }
 
         return Health.up()
                 .withDetail("generationId", generationId)
                 .withDetail("generationStatus", generation.getStatus())
                 .withDetail("healthStatus", generation.getHealthStatus())
+                .build();
+    }
+
+    private Health degraded(UUID generationId, String reason) {
+        return Health.status("DEGRADED")
+                .withDetail("generationId", generationId)
+                .withDetail("reason", reason)
                 .build();
     }
 }
