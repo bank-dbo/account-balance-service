@@ -11,4 +11,6 @@ public interface ProjectionSnapshotRequestRepository
     Optional<ProjectionSnapshotRequestEntity> findByGenerationId(UUID generationId);
 
     java.util.List<ProjectionSnapshotRequestEntity> findAllByStatusOrderByRequestedAtAsc(String status);
+
+    java.util.List<ProjectionSnapshotRequestEntity> findAllByStatusIn(java.util.Collection<String> statuses);
 }
