@@ -55,12 +55,6 @@ public class SnapshotControlMessageHandler {
         if (record.offset() < expectedOffset) {
             return;
         }
-        if (record.offset() != expectedOffset) {
-            throw new IllegalStateException("Snapshot control offset gap: generation=" + generationId
-                    + ", partition=" + record.partition() + ", expected=" + expectedOffset
-                    + ", actual=" + record.offset());
-        }
-
         if (record.value() == null || !record.value().isObject()) {
             throw new IllegalArgumentException("Snapshot control message must be a JSON object");
         }
