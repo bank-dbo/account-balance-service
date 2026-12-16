@@ -28,6 +28,15 @@ public class ProjectionGenerationDltFailureEntity {
     @Column(name = "exception_message", columnDefinition = "TEXT")
     private String exceptionMessage;
 
+    @Column(name = "record_key", columnDefinition = "TEXT")
+    private String recordKey;
+
+    @Column(name = "record_payload", columnDefinition = "TEXT")
+    private String recordPayload;
+
+    @Column(name = "record_headers", columnDefinition = "TEXT")
+    private String recordHeaders;
+
     @Column(name = "status", nullable = false, length = 20)
     private String status = "UNRESOLVED";
 
