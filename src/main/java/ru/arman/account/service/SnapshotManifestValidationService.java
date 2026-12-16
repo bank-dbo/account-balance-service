@@ -10,6 +10,7 @@ import ru.arman.account.entity.ProjectionGenerationPartitionProgressId;
 import ru.arman.account.entity.ProjectionSnapshotPartitionId;
 import ru.arman.account.entity.ProjectionSnapshotRequestEntity;
 import ru.arman.account.repository.ProjectionGenerationPartitionProgressRepository;
+import ru.arman.account.repository.ProjectionGenerationDltFailureRepository;
 import ru.arman.account.repository.ProjectionGenerationRepository;
 import ru.arman.account.repository.ProjectionSnapshotManifestRepository;
 import ru.arman.account.repository.ProjectionSnapshotPartitionRepository;
@@ -23,6 +24,7 @@ public class SnapshotManifestValidationService {
     private final ProjectionSnapshotPartitionRepository partitionRepository;
     private final ProjectionGenerationPartitionProgressRepository progressRepository;
     private final ProjectionGenerationRepository generationRepository;
+    private final ProjectionGenerationDltFailureRepository dltFailureRepository;
     private final ProjectionGenerationService generationService;
 
     @Transactional
@@ -89,9 +91,16 @@ public class SnapshotManifestValidationService {
             generationService.markSnapshotValidating(generationId);
             generationService.markCatchingUp(generationId);
         } else if ("ACTIVE".equals(generation.getStatus())) {
-            generation.setHealthStatus("HEALTHY");
-            generation.setLastError(null);
-            generationRepository.save(generation);
+            long unresolvedDltCount = dltFailureRepository.countByIdGenerationIdAndStatus(
+                    generationId, "UNRESOLVED");
+            if (unresolvedDltCount == 0
+                    && generation.getHealthReason() != null
+                    && generation.getHealthReason().startsWith("SNAPSHOT:")) {
+                generation.setHealthStatus("HEALTHY");
+                generation.setHealthReason(null);
+                generation.setLastError(null);
+                generationRepository.save(generation);
+            }
         }
     }
 
@@ -104,6 +113,11 @@ public class SnapshotManifestValidationService {
         ProjectionGenerationEntity generation = generationRepository.findById(generationId)
                 .orElseThrow(() -> new IllegalStateException("Projection generation does not exist"));
         if ("ACTIVE".equals(generation.getStatus())) {
+            if (!"DEGRADED".equals(generation.getHealthStatus())
+                    || generation.getHealthReason() == null
+                    || generation.getHealthReason().startsWith("SNAPSHOT:")) {
+                generation.setHealthReason("SNAPSHOT: " + reason);
+            }
             generation.setHealthStatus("DEGRADED");
             generation.setLastError(reason);
             generationRepository.save(generation);
