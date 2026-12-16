@@ -52,6 +52,9 @@ public class SnapshotManifestValidationService {
                 || !"COMPLETED".equals(request.getStatus())) {
             return;
         }
+        ProjectionGenerationEntity generation = generationRepository.findById(generationId)
+                .orElseThrow(() -> new IllegalStateException("Projection generation does not exist"));
+        SnapshotGenerationPolicy.assertAllowed(generation, request);
 
         var partition = partitionRepository.findById(new ProjectionSnapshotPartitionId(requestId, partitionId))
                 .orElseThrow(() -> new IllegalStateException("Snapshot partition progress is missing"));
@@ -103,8 +106,6 @@ public class SnapshotManifestValidationService {
             return;
         }
 
-        ProjectionGenerationEntity generation = generationRepository.findById(generationId)
-                .orElseThrow(() -> new IllegalStateException("Projection generation does not exist"));
         if ("SNAPSHOT_LOADING".equals(generation.getStatus())) {
             generationService.markSnapshotValidating(generationId);
             generationService.markCatchingUp(generationId);
