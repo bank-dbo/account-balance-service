@@ -39,7 +39,8 @@ public class ProjectionGenerationKafkaContainerManager {
     private final ConcurrentMap<UUID, ConcurrentMessageListenerContainer<Object, Object>> containers =
             new ConcurrentHashMap<>();
     private final ConcurrentMap<UUID, Boolean> buildingRoles = new ConcurrentHashMap<>();
-    private final ConcurrentMap<UUID, AtomicBoolean> checkpointBlocked = new ConcurrentHashMap<>();
+    private final ConcurrentMap<ProjectionGenerationPartitionProgressId, AtomicBoolean> checkpointBlocked =
+            new ConcurrentHashMap<>();
 
     public ProjectionGenerationKafkaContainerManager(
             ConsumerFactory<Object, Object> consumerFactory,
@@ -105,6 +106,7 @@ public class ProjectionGenerationKafkaContainerManager {
                                         "No persisted starting offset for generation " + generationId
                                                 + ", topic " + partition.topic()
                                                 + ", partition " + partition.partition()));
+                        checkpointBlocked.putIfAbsent(id, new AtomicBoolean(false));
                         consumer.seek(partition, nextOffset);
                         log.info("Seeking projection consumer: generation={}, topic={}, partition={}, offset={}",
                                 generationId, partition.topic(), partition.partition(), nextOffset);
@@ -112,7 +114,6 @@ public class ProjectionGenerationKafkaContainerManager {
                     }
                 }
             });
-            checkpointBlocked.put(generationId, new AtomicBoolean(false));
             properties.setMessageListener((MessageListener<Object, Object>) record -> {
                 ConsumerRecord<String, JsonNode> typedRecord = new ConsumerRecord<>(
                         record.topic(),
@@ -123,9 +124,11 @@ public class ProjectionGenerationKafkaContainerManager {
                 );
                 try {
                     eventConsumer.consume(generationId, building, typedRecord);
-                    checkpointBlocked.get(generationId).set(false);
+                    checkpointBlocked.get(new ProjectionGenerationPartitionProgressId(
+                            generationId, record.topic(), record.partition())).set(false);
                 } catch (RuntimeException exception) {
-                    checkpointBlocked.get(generationId).set(true);
+                    checkpointBlocked.get(new ProjectionGenerationPartitionProgressId(
+                            generationId, record.topic(), record.partition())).set(true);
                     throw exception;
                 }
             });
@@ -165,7 +168,7 @@ public class ProjectionGenerationKafkaContainerManager {
         stopContainerAndWait(generationId, container);
         containers.remove(generationId, container);
         buildingRoles.remove(generationId);
-        checkpointBlocked.remove(generationId);
+        checkpointBlocked.keySet().removeIf(id -> generationId.equals(id.getGenerationId()));
         log.info("Stopped projection Kafka container: generation={}", generationId);
     }
 
@@ -192,8 +195,10 @@ public class ProjectionGenerationKafkaContainerManager {
         containers.keySet().forEach(this::stop);
     }
 
-    public boolean isSafeToCheckpoint(UUID generationId) {
-        AtomicBoolean blocked = checkpointBlocked.get(generationId);
+    public boolean isSafeToCheckpoint(UUID generationId, TopicPartition partition) {
+        ProjectionGenerationPartitionProgressId id = new ProjectionGenerationPartitionProgressId(
+                generationId, partition.topic(), partition.partition());
+        AtomicBoolean blocked = checkpointBlocked.get(id);
         return blocked != null && !blocked.get();
     }
 
