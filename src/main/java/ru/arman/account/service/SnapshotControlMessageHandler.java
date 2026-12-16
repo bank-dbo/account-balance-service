@@ -189,6 +189,8 @@ public class SnapshotControlMessageHandler {
             Long startOffset = starts.get(item.partition());
             if (startOffset == null || item.endOffsetExclusive() < startOffset
                     || item.recordCount() < 0
+                    || (item.recordCount() == 0 && item.endOffsetExclusive() != startOffset)
+                    || (item.recordCount() > 0 && item.endOffsetExclusive() <= startOffset)
                     || item.checksum() == null || !item.checksum().matches("(?i)^[0-9a-f]{64}$")) {
                 throw new IllegalArgumentException("Snapshot manifest has invalid offsets/count/checksum for partition "
                         + item.partition());
