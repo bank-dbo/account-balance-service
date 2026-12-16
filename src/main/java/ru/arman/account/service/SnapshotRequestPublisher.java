@@ -27,6 +27,7 @@ public class SnapshotRequestPublisher {
     private final ObjectMapper objectMapper;
     private final SnapshotKafkaOffsetCaptureService offsetCaptureService;
     private final ru.arman.account.messaging.consumer.SnapshotControlKafkaContainerManager controlContainerManager;
+    private final ru.arman.account.messaging.consumer.SnapshotDataKafkaContainerManager dataContainerManager;
     private final ru.arman.account.messaging.consumer.ProjectionGenerationKafkaContainerManager liveContainerManager;
     private final ru.arman.account.repository.ProjectionGenerationRepository generationRepository;
 
@@ -45,6 +46,7 @@ public class SnapshotRequestPublisher {
                 boolean building = !"ACTIVE".equals(generation.getStatus());
                 liveContainerManager.start(request.getGenerationId(), building);
                 controlContainerManager.start(request.getGenerationId());
+                dataContainerManager.start(request.getGenerationId());
                 SnapshotRequestMessage message = new SnapshotRequestMessage(
                         "SNAPSHOT_REQUEST",
                         1,
