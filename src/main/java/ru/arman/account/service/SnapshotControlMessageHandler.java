@@ -180,6 +180,7 @@ public class SnapshotControlMessageHandler {
         }
 
         Set<Integer> seen = new HashSet<>();
+        long manifestRecordCount = 0L;
         for (SnapshotControlMessage.PartitionManifest item : message.partitions()) {
             if (item == null || item.partition() < 0 || !seen.add(item.partition())) {
                 throw new IllegalArgumentException("Snapshot manifest contains an invalid or duplicate partition");
@@ -191,6 +192,10 @@ public class SnapshotControlMessageHandler {
                 throw new IllegalArgumentException("Snapshot manifest has invalid offsets/count/checksum for partition "
                         + item.partition());
             }
+            manifestRecordCount = Math.addExact(manifestRecordCount, item.recordCount());
+        }
+        if (manifestRecordCount != message.totalAccounts()) {
+            throw new IllegalArgumentException("Snapshot manifest totalAccounts does not equal partition record counts");
         }
         if (seen.size() != starts.size()) {
             throw new IllegalArgumentException("Snapshot manifest does not cover every captured data partition");
@@ -217,14 +222,18 @@ public class SnapshotControlMessageHandler {
         manifestRepository.save(manifest);
 
         for (SnapshotControlMessage.PartitionManifest item : message.partitions()) {
-            ProjectionSnapshotPartitionEntity partition = new ProjectionSnapshotPartitionEntity();
-            partition.setId(new ProjectionSnapshotPartitionId(request.getRequestId(), item.partition()));
-            partition.setStartOffset(starts.get(item.partition()));
+            ProjectionSnapshotPartitionId partitionId =
+                    new ProjectionSnapshotPartitionId(request.getRequestId(), item.partition());
+            ProjectionSnapshotPartitionEntity partition = partitionRepository.findById(partitionId)
+                    .orElseThrow(() -> new IllegalStateException(
+                            "Snapshot partition progress was not initialized before request publication"));
+            if (!starts.get(item.partition()).equals(partition.getStartOffset())) {
+                throw new IllegalStateException("Snapshot partition start offset changed after request publication");
+            }
             partition.setEndOffsetExclusive(item.endOffsetExclusive());
             partition.setExpectedRecordCount(item.recordCount());
             partition.setExpectedChecksum(item.checksum().toLowerCase());
-            partition.setActualRecordCount(0L);
-            partition.setValidationStatus("PENDING");
+            partition.setValidationStatus("PROCESSING");
             partitionRepository.save(partition);
         }
 
