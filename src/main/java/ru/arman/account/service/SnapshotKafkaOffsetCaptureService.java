@@ -17,6 +17,9 @@ import org.springframework.transaction.annotation.Transactional;
 import ru.arman.account.entity.ProjectionGenerationPartitionProgressEntity;
 import ru.arman.account.entity.ProjectionGenerationPartitionProgressId;
 import ru.arman.account.entity.ProjectionSnapshotRequestEntity;
+import ru.arman.account.entity.ProjectionSnapshotPartitionEntity;
+import ru.arman.account.entity.ProjectionSnapshotPartitionId;
+import ru.arman.account.repository.ProjectionSnapshotPartitionRepository;
 import ru.arman.account.repository.ProjectionGenerationPartitionProgressRepository;
 import ru.arman.account.repository.ProjectionSnapshotRequestRepository;
 
@@ -26,6 +29,7 @@ public class SnapshotKafkaOffsetCaptureService {
     private final AdminClient adminClient;
     private final ProjectionSnapshotRequestRepository requestRepository;
     private final ProjectionGenerationPartitionProgressRepository progressRepository;
+    private final ProjectionSnapshotPartitionRepository snapshotPartitionRepository;
 
     @Value("${app.kafka.topics.account-state-updates:account-state-updates}")
     private String liveTopic;
@@ -62,6 +66,19 @@ public class SnapshotKafkaOffsetCaptureService {
         addProgress(progress, request.getGenerationId(), snapshotDataTopic, dataOffsets);
         addProgress(progress, request.getGenerationId(), snapshotControlTopic, controlOffsets);
         progressRepository.saveAll(progress);
+        dataOffsets.forEach((partitionId, startOffset) -> {
+            ProjectionSnapshotPartitionId id =
+                    new ProjectionSnapshotPartitionId(request.getRequestId(), partitionId);
+            if (!snapshotPartitionRepository.existsById(id)) {
+                ProjectionSnapshotPartitionEntity partition = new ProjectionSnapshotPartitionEntity();
+                partition.setId(id);
+                partition.setStartOffset(startOffset);
+                partition.setActualRecordCount(0L);
+                partition.setActualChecksum("0".repeat(64));
+                partition.setValidationStatus("PROCESSING");
+                snapshotPartitionRepository.save(partition);
+            }
+        });
     }
 
     private Map<Integer, Long> latestOffsets(String topic) {
@@ -95,11 +112,15 @@ public class SnapshotKafkaOffsetCaptureService {
             Map<Integer, Long> offsets
     ) {
         offsets.forEach((partition, offset) -> {
-            ProjectionGenerationPartitionProgressEntity entity =
-                    new ProjectionGenerationPartitionProgressEntity();
-            entity.setId(new ProjectionGenerationPartitionProgressId(generationId, topic, partition));
-            entity.setNextOffsetToProcess(offset);
-            target.add(entity);
+            ProjectionGenerationPartitionProgressId id =
+                    new ProjectionGenerationPartitionProgressId(generationId, topic, partition);
+            if (!progressRepository.existsById(id)) {
+                ProjectionGenerationPartitionProgressEntity entity =
+                        new ProjectionGenerationPartitionProgressEntity();
+                entity.setId(id);
+                entity.setNextOffsetToProcess(offset);
+                target.add(entity);
+            }
         });
     }
 }
