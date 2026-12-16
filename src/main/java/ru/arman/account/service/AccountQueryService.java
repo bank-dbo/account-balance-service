@@ -49,7 +49,7 @@ public class AccountQueryService {
                 .collect(java.util.stream.Collectors.groupingBy(
                         ru.arman.account.entity.AccountRestrictionsEntity::getAccountId));
         return accounts.stream()
-                .map(account -> toAccountResponse(
+                .map(account -> toAccountResponseWithRestrictions(
                         account, restrictionsByAccountId.getOrDefault(account.getAccountId(), List.of())))
                 .toList();
     }
@@ -126,15 +126,15 @@ public class AccountQueryService {
                 .stream()
                 .map(this::toRestrictionResponse)
                 .toList();
-        return toAccountResponse(account, restrictions);
+        return toAccountResponseWithRestrictions(account, restrictions);
     }
 
-    private AccountResponse toAccountResponse(
+    private AccountResponse toAccountResponseWithRestrictions(
             AccountEntity account, List<ru.arman.account.entity.AccountRestrictionsEntity> restrictions) {
-        return toAccountResponse(account, restrictions.stream().map(this::toRestrictionResponse).toList());
+        return toAccountResponseWithRestrictions(account, restrictions.stream().map(this::toRestrictionResponse).toList());
     }
 
-    private AccountResponse toAccountResponse(
+    private AccountResponse toAccountResponseWithRestrictions(
             AccountEntity account, List<AccountRestrictionResponse> restrictions) {
         return new AccountResponse(account.getAccountId(), account.getAccountNumberMasked(),
                 account.getAccountType(), account.getCurrency(), account.getStatus(), account.getOpenedAt(),
