@@ -40,13 +40,17 @@ public class InitialSnapshotRequestRunner implements ApplicationRunner {
             throw new IllegalStateException("Active projection generation is not configured");
         }
 
-        // The active generation may have been promoted by a previous rebuild.
-        // Always restore its live consumer from the durable projection_control pointer.
-        liveContainerManager.start(activeGenerationId, false);
-
         if (INITIAL_GENERATION_ID.equals(activeGenerationId)) {
+            // The first request captures and persists the initial live offsets before
+            // the consumer starts. The request publisher starts all three consumers
+            // before it sends the request to ABS.
             UUID requestId = requestService.requestSnapshot(INITIAL_GENERATION_ID, "INITIAL_SYNC");
+            liveContainerManager.start(INITIAL_GENERATION_ID, false);
             startSnapshotConsumers(INITIAL_GENERATION_ID, requestId);
+        } else {
+            // The active generation may have been promoted by a previous rebuild.
+            // Its durable live progress already exists and must be resumed after restart.
+            liveContainerManager.start(activeGenerationId, false);
         }
 
         if (control.getBuildingGenerationId() != null) {
