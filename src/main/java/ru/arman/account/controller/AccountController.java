@@ -10,6 +10,7 @@ import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 import ru.arman.account.dto.AccountBalanceResponse;
 import ru.arman.account.dto.AccountResponse;
+import ru.arman.account.dto.AccountRestrictionResponse;
 import ru.arman.account.service.AccountQueryService;
 import ru.arman.security.CurrentCustomer;
 
@@ -28,6 +29,12 @@ public class AccountController {
     @GetMapping("/{accountId}")
     public AccountResponse getAccount(@PathVariable UUID accountId, JwtAuthenticationToken authentication) {
         return accountQueryService.findAccount(accountId, currentCustomer.customerId(authentication));
+    }
+
+    @GetMapping("/{accountId}/restrictions")
+    public List<AccountRestrictionResponse> getRestrictions(
+            @PathVariable UUID accountId, JwtAuthenticationToken authentication) {
+        return accountQueryService.findRestrictions(accountId, currentCustomer.customerId(authentication));
     }
 
     @GetMapping("/{accountId}/balance")
