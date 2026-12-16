@@ -11,7 +11,6 @@ import org.springframework.stereotype.Component;
 import ru.arman.account.messaging.event.AccountBalanceSnapshotEvent;
 import ru.arman.account.messaging.event.AccountSnapshotEvent;
 import ru.arman.account.messaging.event.AccountStateEvent;
-import ru.arman.account.messaging.event.AccountStateSnapshotEvent;
 import ru.arman.account.service.AccountProjectionService;
 
 @Slf4j
@@ -36,17 +35,6 @@ public class AccountProjectionEventConsumer {
         String accountId = payload.path("accountId").asText(null);
         if (record.key() == null || accountId == null || !accountId.equals(record.key())) {
             throw new IllegalArgumentException("Kafka record key must match accountId in the account-state event");
-        }
-
-        String messageType = payload.path("messageType").asText();
-        if ("ACCOUNT_STATE_SNAPSHOT".equals(messageType)) {
-            AccountStateSnapshotEvent event =
-                    objectMapper.convertValue(payload, AccountStateSnapshotEvent.class);
-            projectionService.applyAccountStateSnapshot(
-                    event, generationId, record.topic(), record.partition(), record.offset());
-            log.debug("Unified account state snapshot processed: requestId={}, snapshotId={}, eventId={}, accountId={}",
-                    event.requestId(), event.snapshotId(), event.eventId(), event.accountId());
-            return;
         }
 
         String eventType = payload.path("eventType").asText();
