@@ -9,3 +9,15 @@ databaseChangeLog:
               - column:
                   name: snapshot_expires_at
                   type: TIMESTAMP WITH TIME ZONE
+        - addColumn:
+            tableName: projection_snapshot_request
+            columns:
+              - column:
+                  name: live_start_offsets
+                  type: JSONB
+              - column:
+                  name: snapshot_data_start_offsets
+                  type: JSONB
+              - column:
+                  name: snapshot_control_start_offsets
+                  type: JSONB
