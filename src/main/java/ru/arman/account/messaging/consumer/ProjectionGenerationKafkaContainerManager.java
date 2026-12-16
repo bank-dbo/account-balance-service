@@ -222,7 +222,6 @@ public class ProjectionGenerationKafkaContainerManager {
                     .findFirstByIdGenerationIdAndIdTopicAndIdPartitionIdAndStatusOrderByIdRecordOffsetAsc(
                             generationId, topic, partition, "UNRESOLVED");
             boolean unresolvedDlt = firstUnresolvedDlt.isPresent();
-            checkpointGuard.setDltUnresolved(generationId, topic, partition, unresolvedDlt);
 
             long nextOffsetToProcess = Math.addExact(resolvedOffset, 1);
             if (firstUnresolvedDlt.isPresent()) {
@@ -230,8 +229,15 @@ public class ProjectionGenerationKafkaContainerManager {
                         nextOffsetToProcess,
                         firstUnresolvedDlt.get().getId().getRecordOffset());
             }
-            progressRepository.advanceProgress(
+            int updated = progressRepository.advanceProgress(
                     generationId, topic, partition, nextOffsetToProcess);
+            if (updated != 1) {
+                throw new IllegalStateException("Kafka partition progress was not initialized for generation "
+                        + generationId + ", topic " + topic + ", partition " + partition);
+            }
+
+            // Update the in-memory guard only after the durable cursor update succeeds.
+            checkpointGuard.setDltUnresolved(generationId, topic, partition, unresolvedDlt);
         }
     }
 
