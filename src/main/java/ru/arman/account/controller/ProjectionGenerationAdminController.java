@@ -1,6 +1,7 @@
 package ru.arman.account.controller;
 
 import java.time.Instant;
+import java.util.List;
 import java.util.UUID;
 import lombok.RequiredArgsConstructor;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -9,8 +10,10 @@ import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
+import ru.arman.account.entity.ProjectionGenerationDltFailureEntity;
 import ru.arman.account.entity.ProjectionGenerationEntity;
 import ru.arman.account.repository.ProjectionGenerationRepository;
+import ru.arman.account.service.ProjectionDltReplayService;
 import ru.arman.account.service.ProjectionGenerationAbortService;
 import ru.arman.account.service.ProjectionGenerationActivationService;
 import ru.arman.account.service.ProjectionGenerationService;
@@ -24,6 +27,7 @@ public class ProjectionGenerationAdminController {
     private final ProjectionGenerationService generationService;
     private final ProjectionGenerationAbortService abortService;
     private final ProjectionGenerationRepository generationRepository;
+    private final ProjectionDltReplayService dltReplayService;
 
     @PostMapping
     public CreateGenerationResponse createGeneration() {
@@ -49,6 +53,34 @@ public class ProjectionGenerationAdminController {
         );
     }
 
+    @GetMapping("/{generationId}/dlt-failures")
+    public List<DltFailureResponse> getUnresolvedDltFailures(@PathVariable UUID generationId) {
+        return dltReplayService.findUnresolved(generationId).stream()
+                .map(ProjectionGenerationAdminController::toDltFailureResponse)
+                .toList();
+    }
+
+    @PostMapping("/{generationId}/dlt-failures/replay")
+    public DltReplayResponse replayDltFailure(
+            @PathVariable UUID generationId,
+            @RequestBody DltReplayRequest request
+    ) {
+        ProjectionGenerationDltFailureEntity failure = dltReplayService.replay(
+                generationId,
+                request.topic(),
+                request.partition(),
+                request.offset()
+        );
+        return new DltReplayResponse(
+                failure.getId().getGenerationId(),
+                failure.getId().getTopic(),
+                failure.getId().getPartitionId(),
+                failure.getId().getRecordOffset(),
+                failure.getStatus(),
+                failure.getResolvedAt()
+        );
+    }
+
     @PostMapping("/{generationId}/fail")
     public GenerationFailedResponse failGeneration(
             @PathVariable UUID generationId,
@@ -66,6 +98,21 @@ public class ProjectionGenerationAdminController {
                 result.previousGenerationId(),
                 result.activeGenerationId(),
                 result.activatedAt()
+        );
+    }
+
+    private static DltFailureResponse toDltFailureResponse(ProjectionGenerationDltFailureEntity failure) {
+        return new DltFailureResponse(
+                failure.getId().getTopic(),
+                failure.getId().getPartitionId(),
+                failure.getId().getRecordOffset(),
+                failure.getExceptionType(),
+                failure.getExceptionMessage(),
+                failure.getRecordKey(),
+                failure.getRecordPayload(),
+                failure.getRecordHeaders(),
+                failure.getFirstSeenAt(),
+                failure.getLastSeenAt()
         );
     }
 
@@ -95,6 +142,33 @@ public class ProjectionGenerationAdminController {
             UUID previousGenerationId,
             UUID activeGenerationId,
             Instant activatedAt
+    ) {
+    }
+
+    public record DltReplayRequest(String topic, int partition, long offset) {
+    }
+
+    public record DltFailureResponse(
+            String topic,
+            Integer partition,
+            Long offset,
+            String exceptionType,
+            String exceptionMessage,
+            String recordKey,
+            String recordPayload,
+            String recordHeaders,
+            Instant firstSeenAt,
+            Instant lastSeenAt
+    ) {
+    }
+
+    public record DltReplayResponse(
+            UUID generationId,
+            String topic,
+            Integer partition,
+            Long offset,
+            String status,
+            Instant resolvedAt
     ) {
     }
 }
