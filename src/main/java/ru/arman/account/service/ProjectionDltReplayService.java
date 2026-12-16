@@ -175,16 +175,12 @@ public class ProjectionDltReplayService {
             generationRepository.save(generation);
         }
 
-        boolean noRemainingPartitionFailures =
-                failureRepository.countByIdGenerationIdAndIdTopicAndIdPartitionIdAndStatus(
-                        generationId, topic, partition, UNRESOLVED) == 0;
-
+        // After the DLT resolution commits, advance at least beyond this source
+        // offset, but never beyond the next unresolved DLT record in this partition.
         TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
             @Override
             public void afterCommit() {
-                if (noRemainingPartitionFailures) {
-                    containerManager.markPartitionRecovered(generationId, topic, partition);
-                }
+                containerManager.markPartitionRecovered(generationId, topic, partition, offset);
             }
         });
         return resolvedFailure;
