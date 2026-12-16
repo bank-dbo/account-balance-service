@@ -24,6 +24,9 @@ databaseChangeLog:
                   constraints:
                     nullable: false
               - column:
+                  name: health_reason
+                  type: TEXT
+              - column:
                   name: snapshot_id
                   type: VARCHAR(128)
               - column:
