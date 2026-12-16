@@ -50,6 +50,12 @@ public class AccountEntity {
     @Column(name = "closed_at")
     private Instant closedAt;
 
+    @Column(name = "is_deleted", nullable = false)
+    private boolean isDeleted;
+
+    @Column(name = "deleted_at")
+    private Instant deletedAt;
+
     @Column(name = "account_version", nullable = false)
     private long accountVersion;
 

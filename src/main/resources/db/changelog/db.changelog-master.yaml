@@ -18,6 +18,12 @@ databaseChangeLog:
                   constraints:
                     nullable: false
               - column:
+                  name: health_status
+                  type: VARCHAR(20)
+                  defaultValue: HEALTHY
+                  constraints:
+                    nullable: false
+              - column:
                   name: snapshot_id
                   type: VARCHAR(128)
               - column:
@@ -51,11 +57,11 @@ databaseChangeLog:
                   name: last_error
                   type: TEXT
         - sql:
-            sql: ALTER TABLE projection_generation ADD CONSTRAINT chk_projection_generation_status CHECK (status IN ('BUILDING', 'SNAPSHOT_LOADING', 'SNAPSHOT_EXPIRED', 'CATCHING_UP', 'READY_TO_ACTIVATE', 'ACTIVE', 'RETIRED', 'FAILED'))
+            sql: ALTER TABLE projection_generation ADD CONSTRAINT chk_projection_generation_status CHECK (status IN ('BUILDING', 'SNAPSHOT_REQUESTED', 'SNAPSHOT_LOADING', 'SNAPSHOT_VALIDATING', 'SNAPSHOT_EXPIRED', 'CATCHING_UP', 'READY_TO_ACTIVATE', 'ACTIVE', 'RETIRED', 'FAILED'))
         - sql:
             sql: CREATE UNIQUE INDEX uq_projection_generation_active ON projection_generation ((1)) WHERE status = 'ACTIVE'
         - sql:
-            sql: CREATE UNIQUE INDEX uq_projection_generation_building ON projection_generation ((1)) WHERE status IN ('BUILDING', 'SNAPSHOT_LOADING', 'SNAPSHOT_EXPIRED', 'CATCHING_UP', 'READY_TO_ACTIVATE')
+            sql: CREATE UNIQUE INDEX uq_projection_generation_building ON projection_generation ((1)) WHERE status IN ('BUILDING', 'SNAPSHOT_REQUESTED', 'SNAPSHOT_LOADING', 'SNAPSHOT_VALIDATING', 'SNAPSHOT_EXPIRED', 'CATCHING_UP', 'READY_TO_ACTIVATE')
         - insert:
             tableName: projection_generation
             columns:
@@ -434,6 +440,15 @@ databaseChangeLog:
                   name: closed_at
                   type: TIMESTAMP WITH TIME ZONE
               - column:
+                  name: is_deleted
+                  type: BOOLEAN
+                  defaultValueBoolean: false
+                  constraints:
+                    nullable: false
+              - column:
+                  name: deleted_at
+                  type: TIMESTAMP WITH TIME ZONE
+              - column:
                   name: account_version
                   type: BIGINT
                   defaultValueNumeric: 0
@@ -533,12 +548,253 @@ databaseChangeLog:
                   name: customer_id
               - column:
                   name: status
+              - column:
+                  name: is_deleted
         - sql:
             sql: ALTER TABLE accounts ADD CONSTRAINT chk_accounts_version_nonnegative CHECK (account_version >= 0)
+        - sql:
+            sql: ALTER TABLE accounts ADD CONSTRAINT chk_accounts_deleted_at CHECK ((is_deleted = FALSE AND deleted_at IS NULL) OR (is_deleted = TRUE AND deleted_at IS NOT NULL))
+        - sql:
+            sql: ALTER TABLE projection_generation ADD CONSTRAINT chk_projection_generation_health_status CHECK (health_status IN ('HEALTHY', 'DEGRADED'))
         - sql:
             sql: ALTER TABLE account_balances ADD CONSTRAINT chk_balance_version_nonnegative CHECK (balance_version >= 0)
         - sql:
             sql: ALTER TABLE account_balances ADD CONSTRAINT chk_blocked_amount_nonnegative CHECK (blocked_amount >= 0)
+        - createTable:
+            tableName: projection_snapshot_request
+            columns:
+              - column:
+                  name: request_id
+                  type: UUID
+                  constraints:
+                    primaryKey: true
+                    nullable: false
+              - column:
+                  name: generation_id
+                  type: UUID
+                  constraints:
+                    nullable: false
+                    unique: true
+              - column:
+                  name: scope
+                  type: VARCHAR(30)
+                  constraints:
+                    nullable: false
+              - column:
+                  name: reason
+                  type: VARCHAR(30)
+                  constraints:
+                    nullable: false
+              - column:
+                  name: status
+                  type: VARCHAR(30)
+                  constraints:
+                    nullable: false
+              - column:
+                  name: requested_at
+                  type: TIMESTAMP WITH TIME ZONE
+                  constraints:
+                    nullable: false
+              - column:
+                  name: published_at
+                  type: TIMESTAMP WITH TIME ZONE
+              - column:
+                  name: started_at
+                  type: TIMESTAMP WITH TIME ZONE
+              - column:
+                  name: expires_at
+                  type: TIMESTAMP WITH TIME ZONE
+              - column:
+                  name: completed_at
+                  type: TIMESTAMP WITH TIME ZONE
+              - column:
+                  name: failure_reason
+                  type: TEXT
+              - column:
+                  name: created_at
+                  type: TIMESTAMP WITH TIME ZONE
+                  defaultValueComputed: CURRENT_TIMESTAMP
+                  constraints:
+                    nullable: false
+              - column:
+                  name: updated_at
+                  type: TIMESTAMP WITH TIME ZONE
+                  defaultValueComputed: CURRENT_TIMESTAMP
+                  constraints:
+                    nullable: false
+        - addForeignKeyConstraint:
+            baseTableName: projection_snapshot_request
+            baseColumnNames: generation_id
+            referencedTableName: projection_generation
+            referencedColumnNames: generation_id
+            constraintName: fk_projection_snapshot_request_generation
+            onDelete: CASCADE
+        - sql:
+            sql: ALTER TABLE projection_snapshot_request ADD CONSTRAINT chk_projection_snapshot_request_scope CHECK (scope IN ('ALL_ACCOUNTS'))
+        - sql:
+            sql: ALTER TABLE projection_snapshot_request ADD CONSTRAINT chk_projection_snapshot_request_reason CHECK (reason IN ('INITIAL_SYNC', 'REBUILD', 'RECOVERY'))
+        - sql:
+            sql: ALTER TABLE projection_snapshot_request ADD CONSTRAINT chk_projection_snapshot_request_status CHECK (status IN ('PENDING', 'PUBLISHED', 'STARTED', 'COMPLETED', 'FAILED', 'EXPIRED'))
+        - createTable:
+            tableName: projection_snapshot_manifest
+            columns:
+              - column:
+                  name: request_id
+                  type: UUID
+                  constraints:
+                    primaryKey: true
+                    nullable: false
+              - column:
+                  name: snapshot_id
+                  type: UUID
+                  constraints:
+                    nullable: false
+                    unique: true
+              - column:
+                  name: data_topic
+                  type: VARCHAR(249)
+                  constraints:
+                    nullable: false
+              - column:
+                  name: total_accounts
+                  type: BIGINT
+                  constraints:
+                    nullable: false
+              - column:
+                  name: partition_count
+                  type: INTEGER
+                  constraints:
+                    nullable: false
+              - column:
+                  name: checksum_algorithm
+                  type: VARCHAR(30)
+                  constraints:
+                    nullable: false
+              - column:
+                  name: completed_at
+                  type: TIMESTAMP WITH TIME ZONE
+                  constraints:
+                    nullable: false
+              - column:
+                  name: expires_at
+                  type: TIMESTAMP WITH TIME ZONE
+                  constraints:
+                    nullable: false
+              - column:
+                  name: created_at
+                  type: TIMESTAMP WITH TIME ZONE
+                  defaultValueComputed: CURRENT_TIMESTAMP
+                  constraints:
+                    nullable: false
+        - addForeignKeyConstraint:
+            baseTableName: projection_snapshot_manifest
+            baseColumnNames: request_id
+            referencedTableName: projection_snapshot_request
+            referencedColumnNames: request_id
+            constraintName: fk_projection_snapshot_manifest_request
+            onDelete: CASCADE
+        - sql:
+            sql: ALTER TABLE projection_snapshot_manifest ADD CONSTRAINT chk_projection_snapshot_manifest_total_accounts CHECK (total_accounts >= 0)
+        - sql:
+            sql: ALTER TABLE projection_snapshot_manifest ADD CONSTRAINT chk_projection_snapshot_manifest_partition_count CHECK (partition_count > 0)
+        - sql:
+            sql: ALTER TABLE projection_snapshot_manifest ADD CONSTRAINT chk_projection_snapshot_manifest_checksum_algorithm CHECK (checksum_algorithm IN ('SHA-256-CHAIN-V1'))
+        - createTable:
+            tableName: projection_snapshot_partition
+            columns:
+              - column:
+                  name: request_id
+                  type: UUID
+                  constraints:
+                    nullable: false
+              - column:
+                  name: partition_id
+                  type: INTEGER
+                  constraints:
+                    nullable: false
+              - column:
+                  name: start_offset
+                  type: BIGINT
+                  constraints:
+                    nullable: false
+              - column:
+                  name: end_offset_exclusive
+                  type: BIGINT
+                  constraints:
+                    nullable: false
+              - column:
+                  name: expected_record_count
+                  type: BIGINT
+                  constraints:
+                    nullable: false
+              - column:
+                  name: expected_checksum
+                  type: VARCHAR(64)
+                  constraints:
+                    nullable: false
+              - column:
+                  name: actual_record_count
+                  type: BIGINT
+                  defaultValueNumeric: 0
+                  constraints:
+                    nullable: false
+              - column:
+                  name: actual_checksum
+                  type: VARCHAR(64)
+              - column:
+                  name: validation_status
+                  type: VARCHAR(30)
+                  defaultValue: PENDING
+                  constraints:
+                    nullable: false
+              - column:
+                  name: validated_at
+                  type: TIMESTAMP WITH TIME ZONE
+              - column:
+                  name: created_at
+                  type: TIMESTAMP WITH TIME ZONE
+                  defaultValueComputed: CURRENT_TIMESTAMP
+                  constraints:
+                    nullable: false
+              - column:
+                  name: updated_at
+                  type: TIMESTAMP WITH TIME ZONE
+                  defaultValueComputed: CURRENT_TIMESTAMP
+                  constraints:
+                    nullable: false
+        - addPrimaryKey:
+            tableName: projection_snapshot_partition
+            columnNames: request_id, partition_id
+            constraintName: pk_projection_snapshot_partition
+        - addForeignKeyConstraint:
+            baseTableName: projection_snapshot_partition
+            baseColumnNames: request_id
+            referencedTableName: projection_snapshot_manifest
+            referencedColumnNames: request_id
+            constraintName: fk_projection_snapshot_partition_manifest
+            onDelete: CASCADE
+        - sql:
+            sql: ALTER TABLE projection_snapshot_partition ADD CONSTRAINT chk_projection_snapshot_partition_partition CHECK (partition_id >= 0)
+        - sql:
+            sql: ALTER TABLE projection_snapshot_partition ADD CONSTRAINT chk_projection_snapshot_partition_offsets CHECK (start_offset >= 0 AND end_offset_exclusive >= start_offset)
+        - sql:
+            sql: ALTER TABLE projection_snapshot_partition ADD CONSTRAINT chk_projection_snapshot_partition_record_count CHECK (expected_record_count >= 0 AND actual_record_count >= 0)
+        - sql:
+            sql: ALTER TABLE projection_snapshot_partition ADD CONSTRAINT chk_projection_snapshot_partition_checksum CHECK (expected_checksum ~ '^[0-9a-fA-F]{64}
+      file: db/changelog/002-create-sync-tables.yaml
+  - include:
+      file: db/changelog/003-extend-account-sync-state.yaml
+  - include:
+      file: db/changelog/004-add-snapshot-expiration.yaml
+ AND (actual_checksum IS NULL OR actual_checksum ~ '^[0-9a-fA-F]{64}
+      file: db/changelog/002-create-sync-tables.yaml
+  - include:
+      file: db/changelog/003-extend-account-sync-state.yaml
+  - include:
+      file: db/changelog/004-add-snapshot-expiration.yaml
+))
+        - sql:
+            sql: ALTER TABLE projection_snapshot_partition ADD CONSTRAINT chk_projection_snapshot_partition_validation_status CHECK (validation_status IN ('PENDING', 'PROCESSING', 'VALID', 'INVALID'))
   - include:
       file: db/changelog/002-create-sync-tables.yaml
   - include:
