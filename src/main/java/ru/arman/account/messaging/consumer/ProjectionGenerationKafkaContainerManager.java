@@ -24,6 +24,8 @@ import org.springframework.kafka.listener.ContainerProperties;
 import ru.arman.account.config.ProjectionDltErrorHandlerFactory;
 import org.springframework.kafka.listener.MessageListener;
 import org.springframework.stereotype.Component;
+import org.springframework.transaction.annotation.Propagation;
+import org.springframework.transaction.annotation.Transactional;
 
 @Slf4j
 @Component
@@ -202,6 +204,7 @@ public class ProjectionGenerationKafkaContainerManager {
         containers.keySet().forEach(this::stop);
     }
 
+    @Transactional(propagation = Propagation.REQUIRES_NEW, readOnly = true)
     public void markPartitionRecovered(UUID generationId, String topic, int partition) {
         // Re-read durable state after replay commit instead of trusting a count
         // captured earlier in the replay transaction. A concurrent new DLT
