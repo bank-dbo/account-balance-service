@@ -37,7 +37,9 @@ ABS must treat `requestId` as an idempotency key. Republishing the same request 
 
 ## Snapshot data
 
-The data topic contains one complete account-state record per account, including closed accounts and deletion tombstones required by the agreed scope. Account and balance state are sent together so the DBO can apply the two independent versions atomically.
+The data topic contains one complete account-state record for every account in the requested scope. For `scope=ALL_ACCOUNTS`, this includes open accounts, closed accounts and deleted accounts represented by explicit tombstones. Account and balance state are sent together so the DBO can apply the two independent versions atomically.
+
+A deleted-account record must have `account.deleted=true`, a non-null `account.deletedAt`, and `balance=null`; a tombstone must never carry an active balance. ABS must include deleted account IDs in every `ALL_ACCOUNTS` full snapshot for as long as an older event for that ID could still be delivered or replayed. ABS may retire a tombstone only when it can guarantee that no event with an older account version can ever be published or replayed. Account IDs are never reused for a different account. Account versions remain monotonic across deletion; the tombstone's `accountVersion` must be greater than every earlier account version for that ID. Absence from a full snapshot is never a deletion signal.
 
 The record has `messageType=ACCOUNT_STATE_SNAPSHOT`, `schemaVersion=1`, `requestId`, `snapshotId`, a stable `eventId`, `sourceSystem=ABS`, `accountId`, `accountVersion`, `balanceVersion`, `account`, `balance`, and `occurredAt`. Monetary values are plain decimal strings (not JSON numbers or exponent notation), with at most four fractional digits and at most fifteen integer digits, matching PostgreSQL `NUMERIC(19,4)`. The Kafka key must equal `accountId`.
 
