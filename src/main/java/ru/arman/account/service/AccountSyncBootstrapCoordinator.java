@@ -3,8 +3,6 @@ package ru.arman.account.service;
 import java.util.UUID;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
-import org.springframework.boot.ApplicationArguments;
-import org.springframework.boot.ApplicationRunner;
 import org.springframework.stereotype.Component;
 import ru.arman.account.entity.AccountSyncStateEntity;
 import ru.arman.account.entity.ProjectionControlEntity;
@@ -16,7 +14,7 @@ import ru.arman.account.repository.ProjectionGenerationRepository;
 @Component
 @RequiredArgsConstructor
 @Slf4j
-public class AccountSyncBootstrapCoordinator implements ApplicationRunner {
+public class AccountSyncBootstrapCoordinator {
     private static final String SYNC_NAME = "ACCOUNT_STATE";
     private static final String COMPLETED_STATUS = "COMPLETED";
     private static final String SNAPSHOT_LOADING_STATUS = "SNAPSHOT_LOADING";
@@ -34,16 +32,6 @@ public class AccountSyncBootstrapCoordinator implements ApplicationRunner {
     private final ProjectionGenerationService generationService;
     private final ProjectionGenerationRepository generationRepository;
     private final ProjectionGenerationKafkaContainerManager containerManager;
-
-    @Override
-    public void run(ApplicationArguments args) {
-        try {
-            runBootstrapLifecycle();
-        } catch (RuntimeException exception) {
-            log.error("Account state bootstrap did not complete. Generation-bound Kafka containers remain stopped "
-                    + "where required.", exception);
-        }
-    }
 
     private void runBootstrapLifecycle() {
         ProjectionControlEntity control = projectionControlRepository.findById(CONTROL_KEY)
