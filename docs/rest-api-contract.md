@@ -43,9 +43,15 @@ The account list retrieves restrictions in bulk to avoid one database query per 
 
 The available balance is supplied by ABS. This service does not derive it as current balance minus blocked amount.
 
-## Planned ABS gRPC fallback
+## ABS gRPC fallback for a missing account
 
-The current REST implementation reads only the local projection. The gRPC lookup for an account missing from PostgreSQL will be added together with the ABS Protobuf contract. When implemented, it must verify the ABS owner against the JWT customer ID before persisting or returning the snapshot.
+For the single-account, balance, and restrictions endpoints, DBO first checks the active healthy PostgreSQL projection. If the account ID is absent entirely, DBO calls ABS `AccountStateLookupService/GetAccountState` over gRPC with both `accountId` and the JWT-derived `customerId`.
+
+ABS must verify ownership and return `NOT_FOUND` for both unknown and foreign accounts. DBO independently verifies that the response contains the requested account and customer IDs. A valid response contains one consistent point-in-time state: account metadata, all three independent versions, balance, and the complete active restrictions set.
+
+DBO persists the returned state in the active generation in one transaction. Kafka remains the primary update channel; the gRPC lookup does not publish Kafka messages, mark Kafka events as processed, or advance snapshot/catch-up offsets. The account list endpoint never performs one gRPC request per account.
+
+If the account is already present locally (including a deleted tombstone or a row belonging to another customer), DBO does not call ABS. A missing account can be point-loaded only when the active projection is healthy and its initial snapshot is fully validated. A generation switch during the remote call causes the request to fail with `503`; the next request can use the new active generation.
 
 ## Error mapping
 
