@@ -1,0 +1,140 @@
+package ru.arman.account.messaging.consumer;
+
+import com.fasterxml.jackson.databind.JsonNode;
+import jakarta.annotation.PreDestroy;
+import java.time.Duration;
+import java.util.Collection;
+import java.util.UUID;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.ConcurrentMap;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.TimeUnit;
+import lombok.extern.slf4j.Slf4j;
+import org.apache.kafka.clients.consumer.Consumer;
+import org.apache.kafka.clients.consumer.ConsumerRecord;
+import org.apache.kafka.common.TopicPartition;
+import org.springframework.beans.factory.annotation.Qualifier;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.kafka.core.ConsumerFactory;
+import org.springframework.kafka.listener.ConcurrentMessageListenerContainer;
+import org.springframework.kafka.listener.ConsumerAwareRebalanceListener;
+import org.springframework.kafka.listener.ContainerProperties;
+import org.springframework.kafka.listener.DefaultErrorHandler;
+import org.springframework.kafka.listener.MessageListener;
+import org.springframework.stereotype.Component;
+import ru.arman.account.entity.ProjectionGenerationPartitionProgressId;
+import ru.arman.account.repository.ProjectionGenerationPartitionProgressRepository;
+import ru.arman.account.service.SnapshotDataMessageHandler;
+
+@Slf4j
+@Component
+public class SnapshotDataKafkaContainerManager {
+    private final ConsumerFactory<Object, Object> consumerFactory;
+    private final DefaultErrorHandler errorHandler;
+    private final SnapshotDataMessageHandler messageHandler;
+    private final ProjectionGenerationPartitionProgressRepository progressRepository;
+    private final String topic;
+    private final String groupPrefix;
+    private final Duration stopTimeout;
+    private final ConcurrentMap<UUID, ConcurrentMessageListenerContainer<Object, Object>> containers =
+            new ConcurrentHashMap<>();
+
+    public SnapshotDataKafkaContainerManager(
+            ConsumerFactory<Object, Object> consumerFactory,
+            @Qualifier("snapshotDataErrorHandler") DefaultErrorHandler errorHandler,
+            SnapshotDataMessageHandler messageHandler,
+            ProjectionGenerationPartitionProgressRepository progressRepository,
+            @Value("${app.kafka.topics.account-state-snapshot-data:account-state-snapshot-data}") String topic,
+            @Value("${app.kafka.consumer.generation-group-prefix:account-balance-service}") String groupPrefix,
+            @Value("${app.kafka.consumer.stop-timeout:30s}") Duration stopTimeout
+    ) {
+        this.consumerFactory = consumerFactory;
+        this.errorHandler = errorHandler;
+        this.messageHandler = messageHandler;
+        this.progressRepository = progressRepository;
+        this.topic = topic;
+        this.groupPrefix = groupPrefix;
+        this.stopTimeout = stopTimeout;
+    }
+
+    public synchronized void start(UUID generationId) {
+        if (generationId == null) {
+            throw new IllegalArgumentException("Projection generation ID must not be null");
+        }
+        containers.compute(generationId, (id, existing) -> {
+            if (existing != null && existing.isRunning()) {
+                return existing;
+            }
+            if (existing != null) {
+                stopAndWait(id, existing);
+            }
+
+            ContainerProperties properties = new ContainerProperties(topic);
+            properties.setGroupId(groupPrefix + "-snapshot-data-" + generationId);
+            properties.setAckMode(ContainerProperties.AckMode.RECORD);
+            properties.setConsumerRebalanceListener(new ConsumerAwareRebalanceListener() {
+                @Override
+                public void onPartitionsAssigned(Consumer<?, ?> consumer, Collection<TopicPartition> partitions) {
+                    for (TopicPartition partition : partitions) {
+                        var progressId = new ProjectionGenerationPartitionProgressId(
+                                generationId, partition.topic(), partition.partition());
+                        long nextOffset = progressRepository.findById(progressId)
+                                .map(value -> value.getNextOffsetToProcess())
+                                .orElseThrow(() -> new IllegalStateException(
+                                        "No persisted snapshot data offset for generation " + generationId
+                                                + ", partition " + partition.partition()));
+                        consumer.seek(partition, nextOffset);
+                        log.info("Seeking snapshot data consumer: generation={}, partition={}, offset={}",
+                                generationId, partition.partition(), nextOffset);
+                    }
+                }
+            });
+            properties.setMessageListener((MessageListener<Object, Object>) record -> {
+                ConsumerRecord<String, JsonNode> typedRecord = new ConsumerRecord<>(
+                        record.topic(), record.partition(), record.offset(),
+                        (String) record.key(), (JsonNode) record.value());
+                messageHandler.process(generationId, typedRecord);
+            });
+
+            ConcurrentMessageListenerContainer<Object, Object> container =
+                    new ConcurrentMessageListenerContainer<>(consumerFactory, properties);
+            container.setConcurrency(1);
+            container.setCommonErrorHandler(errorHandler);
+            container.setBeanName("snapshot-data-" + generationId);
+            container.start();
+            log.info("Started snapshot data Kafka container: generation={}, topic={}", generationId, topic);
+            return container;
+        });
+    }
+
+    public synchronized void stop(UUID generationId) {
+        ConcurrentMessageListenerContainer<Object, Object> container = containers.remove(generationId);
+        if (container != null) {
+            stopAndWait(generationId, container);
+        }
+    }
+
+    private void stopAndWait(
+            UUID generationId,
+            ConcurrentMessageListenerContainer<Object, Object> container
+    ) {
+        CountDownLatch stopped = new CountDownLatch(1);
+        container.stop(stopped::countDown);
+        try {
+            if (!stopped.await(stopTimeout.toMillis(), TimeUnit.MILLISECONDS) || container.isRunning()) {
+                throw new IllegalStateException("Snapshot data Kafka container did not stop for generation "
+                        + generationId);
+            }
+        } catch (InterruptedException exception) {
+            Thread.currentThread().interrupt();
+            throw new IllegalStateException("Interrupted while stopping snapshot data container", exception);
+        }
+    }
+
+    @PreDestroy
+    public synchronized void stopAll() {
+        for (UUID generationId : containers.keySet()) {
+            stop(generationId);
+        }
+    }
+}
