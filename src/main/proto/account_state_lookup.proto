@@ -1,0 +1,52 @@
+syntax = "proto3";
+
+package dbo.account.v1;
+
+option java_package = "ru.arman.account.grpc";
+option java_multiple_files = true;
+option java_outer_classname = "AccountStateLookupProto";
+
+import "google/protobuf/timestamp.proto";
+
+service AccountStateLookupService {
+  rpc GetAccountState(GetAccountStateRequest) returns (GetAccountStateResponse);
+}
+
+message GetAccountStateRequest {
+  string account_id = 1;
+  string customer_id = 2;
+}
+
+message GetAccountStateResponse {
+  string source_system = 1;
+  string account_id = 2;
+  string customer_id = 3;
+  string account_number_masked = 4;
+  string account_type = 5;
+  string currency = 6;
+  string status = 7;
+  google.protobuf.Timestamp opened_at = 8;
+  google.protobuf.Timestamp closed_at = 9;
+  bool deleted = 10;
+  google.protobuf.Timestamp deleted_at = 11;
+  int64 account_version = 12;
+  int64 balance_version = 13;
+  int64 restrictions_version = 14;
+  BalanceSnapshot balance = 15;
+  repeated RestrictionSnapshot restrictions = 16;
+  google.protobuf.Timestamp occurred_at = 17;
+}
+
+message BalanceSnapshot {
+  string current_balance = 1;
+  string available_balance = 2;
+  string blocked_amount = 3;
+}
+
+message RestrictionSnapshot {
+  string restriction_id = 1;
+  string restriction_type = 2;
+  string reason_code = 3;
+  string description = 4;
+  google.protobuf.Timestamp started_at = 5;
+}
