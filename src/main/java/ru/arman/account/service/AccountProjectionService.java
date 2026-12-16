@@ -422,7 +422,8 @@ public class AccountProjectionService {
         if (event == null || !"ACCOUNT_STATE_SNAPSHOT".equals(event.messageType())
                 || event.schemaVersion() != 2 || event.requestId() == null || event.snapshotId() == null
                 || event.eventId() == null || event.accountId() == null || !"ABS".equals(event.sourceSystem())
-                || event.accountVersion() < 0 || event.balanceVersion() < 0 || event.restrictionsVersion() < 0\n                || event.restrictions() == null || event.occurredAt() == null
+                || event.accountVersion() < 0 || event.balanceVersion() < 0 || event.restrictionsVersion() < 0
+                || event.restrictions() == null || event.occurredAt() == null
                 || event.account() == null || event.account().customerId() == null
                 || isBlank(event.account().accountNumberMasked())
                 || event.account().accountNumberMasked().length() > 32
