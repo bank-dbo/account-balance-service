@@ -59,6 +59,9 @@ public class AccountEntity {
     @Column(name = "account_version", nullable = false)
     private long accountVersion;
 
+    @Column(name = "restrictions_version", nullable = false)
+    private long restrictionsVersion;
+
     @Column(name = "abs_updated_at", nullable = false)
     private Instant absUpdatedAt;
 
