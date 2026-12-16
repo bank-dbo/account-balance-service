@@ -51,7 +51,8 @@ public class SnapshotDataMessageHandler {
         }
 
         var request = requestRepository.findById(event.requestId()).orElse(null);
-        if (request == null || !generationId.equals(request.getGenerationId())) {
+        if (request == null || !generationId.equals(request.getGenerationId())
+                || "FAILED".equals(request.getStatus()) || "EXPIRED".equals(request.getStatus())) {
             projectionService.advanceControlEventProgress(
                     generationId, record.topic(), record.partition(), record.offset());
             return;
