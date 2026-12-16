@@ -2,6 +2,7 @@ package ru.arman.account.service;
 
 import java.time.Instant;
 import java.util.UUID;
+import java.util.List;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Propagation;
@@ -13,6 +14,11 @@ import ru.arman.account.repository.ProjectionGenerationDltRepairRepository;
 @RequiredArgsConstructor
 public class ProjectionDltRepairAuditService {
     private final ProjectionGenerationDltRepairRepository repairRepository;
+
+    @Transactional(readOnly = true)
+    public List<ProjectionGenerationDltRepairEntity> findHistory(UUID generationId) {
+        return repairRepository.findAllByGenerationIdOrderByCreatedAtDesc(generationId);
+    }
 
     @Transactional(propagation = Propagation.REQUIRES_NEW)
     public UUID start(
