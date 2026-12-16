@@ -55,6 +55,11 @@ public class SnapshotRequestExpirationMonitor {
             requestRepository.save(request);
 
             if ("ACTIVE".equals(generation.getStatus())) {
+                if (!"DEGRADED".equals(generation.getHealthStatus())
+                        || generation.getHealthReason() == null
+                        || generation.getHealthReason().startsWith("SNAPSHOT:")) {
+                    generation.setHealthReason("SNAPSHOT: " + reason);
+                }
                 generation.setHealthStatus("DEGRADED");
                 generation.setLastError(reason);
                 generationRepository.save(generation);
