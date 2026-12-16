@@ -53,12 +53,20 @@ public class ProjectionDltFailureService {
                 record.offset()
         );
 
-        ProjectionGenerationDltFailureEntity failure = failureRepository.findById(id)
+        ProjectionGenerationDltFailureEntity failure = failureRepository.findByIdForUpdate(id)
                 .orElseGet(() -> {
                     ProjectionGenerationDltFailureEntity created = new ProjectionGenerationDltFailureEntity();
                     created.setId(id);
                     return created;
                 });
+
+        // DLT publication is at-least-once. A duplicate publication of a record
+        // already repaired/replayed must not reopen its resolved incident.
+        if ("RESOLVED".equals(failure.getStatus())) {
+            log.info("Ignoring duplicate DLT publication for an already resolved record: generation={}, topic={}, partition={}, offset={}",
+                    generationId, record.topic(), record.partition(), record.offset());
+            return;
+        }
 
         failure.setExceptionType(truncate(exception.getClass().getName(), 500));
         failure.setExceptionMessage(truncate(rootCauseMessage(exception), 4000));
