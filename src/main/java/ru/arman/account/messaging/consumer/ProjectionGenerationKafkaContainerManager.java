@@ -71,6 +71,11 @@ public class ProjectionGenerationKafkaContainerManager {
 
     public synchronized void start(UUID generationId, boolean building) {
         String groupId = consumerGroupId(generationId);
+        long expectedPartitions = progressRepository.countPartitions(generationId, topic);
+        if (expectedPartitions <= 0) {
+            throw new IllegalStateException("No persisted live-topic partitions for generation " + generationId);
+        }
+        CountDownLatch assigned = new CountDownLatch(Math.toIntExact(expectedPartitions));
         containers.compute(generationId, (id, existing) -> {
             if (existing != null && existing.isRunning()
                     && Boolean.valueOf(building).equals(buildingRoles.get(id))) {
@@ -100,6 +105,7 @@ public class ProjectionGenerationKafkaContainerManager {
                         consumer.seek(partition, nextOffset);
                         log.info("Seeking projection consumer: generation={}, topic={}, partition={}, offset={}",
                                 generationId, partition.topic(), partition.partition(), nextOffset);
+                        assigned.countDown();
                     }
                 }
             });
@@ -120,6 +126,18 @@ public class ProjectionGenerationKafkaContainerManager {
             container.setCommonErrorHandler(errorHandler);
             container.setBeanName("projection-generation-" + generationId);
             container.start();
+            try {
+                if (!assigned.await(stopTimeout.toMillis(), TimeUnit.MILLISECONDS)) {
+                    stopContainerAndWait(generationId, container);
+                    throw new IllegalStateException("Timed out waiting for live-topic partition assignment for "
+                            + generationId);
+                }
+            } catch (InterruptedException exception) {
+                stopContainerAndWait(generationId, container);
+                Thread.currentThread().interrupt();
+                throw new IllegalStateException("Interrupted while waiting for live-topic partition assignment",
+                        exception);
+            }
 
             buildingRoles.put(generationId, building);
             log.info("Started projection Kafka container: generation={}, group={}, building={}",
