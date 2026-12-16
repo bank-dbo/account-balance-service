@@ -19,6 +19,7 @@ public class ProjectionConsumerIdlePositionListener {
     private static final String LISTENER_PREFIX = "projection-generation-";
 
     private final ProjectionGenerationPartitionProgressRepository progressRepository;
+    private final ProjectionGenerationKafkaContainerManager containerManager;
 
     @Value("${app.kafka.topics.account-state-updates:account-state-updates}")
     private String liveUpdatesTopic;
@@ -39,21 +40,31 @@ public class ProjectionConsumerIdlePositionListener {
             return;
         }
 
+        if (!containerManager.isSafeToCheckpoint(generationId)) {
+            log.debug("Skipping idle position checkpoint while a record is retrying: generation={}", generationId);
+            return;
+        }
+
         Consumer<?, ?> consumer = event.getConsumer();
         for (TopicPartition partition : event.getTopicPartitions()) {
             if (!liveUpdatesTopic.equals(partition.topic())) {
                 continue;
             }
 
-            long position = consumer.position(partition);
-            int updated = progressRepository.advanceProgress(
-                    generationId, partition.topic(), partition.partition(), position);
-            if (updated != 1) {
-                throw new IllegalStateException("Missing persisted live Kafka progress for generation "
-                        + generationId + ", partition " + partition.partition());
+            try {
+                long position = consumer.position(partition);
+                int updated = progressRepository.advanceProgress(
+                        generationId, partition.topic(), partition.partition(), position);
+                if (updated != 1) {
+                    throw new IllegalStateException("Missing persisted live Kafka progress for generation "
+                            + generationId + ", partition " + partition.partition());
+                }
+                log.debug("Persisted idle Kafka position: generation={}, topic={}, partition={}, nextOffset={}",
+                        generationId, partition.topic(), partition.partition(), position);
+            } catch (RuntimeException exception) {
+                log.warn("Could not persist idle Kafka position: generation={}, topic={}, partition={}",
+                        generationId, partition.topic(), partition.partition(), exception);
             }
-            log.debug("Persisted idle Kafka position: generation={}, topic={}, partition={}, nextOffset={}",
-                    generationId, partition.topic(), partition.partition(), position);
         }
     }
 }
