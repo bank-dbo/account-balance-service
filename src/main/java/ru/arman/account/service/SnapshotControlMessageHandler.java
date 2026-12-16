@@ -60,31 +60,27 @@ public class SnapshotControlMessageHandler {
                     + ", actual=" + record.offset());
         }
 
-        try {
-            if (record.value() != null && record.value().isObject()) {
-                SnapshotControlMessage message =
-                        objectMapper.convertValue(record.value(), SnapshotControlMessage.class);
-                if (message.requestId() != null) {
-                    ProjectionSnapshotRequestEntity request =
-                            requestRepository.findById(message.requestId()).orElse(null);
-                    if (request != null && generationId.equals(request.getGenerationId())) {
-                        validateEnvelope(message, request, record);
-                        switch (message.messageType()) {
-                            case "SNAPSHOT_STARTED" -> handleStarted(request, message);
-                            case "SNAPSHOT_COMPLETED" -> handleCompleted(request, message);
-                            case "SNAPSHOT_FAILED" -> handleFailed(request, message);
-                            default -> throw new IllegalArgumentException(
-                                    "Unsupported snapshot control message type: " + message.messageType());
-                        }
-                    }
-                    // Messages for other requests are expected on the shared control topic.
-                }
-            } else {
-                throw new IllegalArgumentException("Snapshot control message must be a JSON object");
-            }
-        } catch (IllegalArgumentException exception) {
-            throw exception;
+        if (record.value() == null || !record.value().isObject()) {
+            throw new IllegalArgumentException("Snapshot control message must be a JSON object");
         }
+        SnapshotControlMessage message =
+                objectMapper.convertValue(record.value(), SnapshotControlMessage.class);
+        if (message.requestId() == null || message.messageType() == null) {
+            throw new IllegalArgumentException("Snapshot control message requires requestId and messageType");
+        }
+        ProjectionSnapshotRequestEntity request =
+                requestRepository.findById(message.requestId()).orElse(null);
+        if (request != null && generationId.equals(request.getGenerationId())) {
+            validateEnvelope(message, request, record);
+            switch (message.messageType()) {
+                case "SNAPSHOT_STARTED" -> handleStarted(request, message);
+                case "SNAPSHOT_COMPLETED" -> handleCompleted(request, message);
+                case "SNAPSHOT_FAILED" -> handleFailed(request, message);
+                default -> throw new IllegalArgumentException(
+                        "Unsupported snapshot control message type: " + message.messageType());
+            }
+        }
+        // Messages for other requests are expected on the shared control topic.
 
         progressRepository.advanceProgress(
                 generationId, record.topic(), record.partition(), record.offset() + 1);
@@ -118,26 +114,25 @@ public class SnapshotControlMessageHandler {
                 || !message.expiresAt().isAfter(message.startedAt())) {
             throw new IllegalArgumentException("SNAPSHOT_STARTED has invalid snapshotId or timestamps");
         }
-        if (request.getSnapshotId() != null && !request.getSnapshotId().equals(message.snapshotId().toString())) {
+        ProjectionGenerationEntity generation = generationRepository.findById(request.getGenerationId())
+                .orElseThrow(() -> new IllegalStateException("Projection generation does not exist"));
+        if (generation.getSnapshotId() != null
+                && !generation.getSnapshotId().equals(message.snapshotId().toString())) {
             throw new IllegalStateException("Snapshot ID changed for request " + request.getRequestId());
         }
         if ("STARTED".equals(request.getStatus()) || "COMPLETED".equals(request.getStatus())) {
             return;
         }
-        if (!"PUBLISHED".equals(request.getStatus())) {
+        if (!"PUBLISHED".equals(request.getStatus()) && !"PENDING".equals(request.getStatus())) {
             throw new IllegalStateException("SNAPSHOT_STARTED received while request status is "
                     + request.getStatus());
         }
-
-        request.setSnapshotId(message.snapshotId().toString());
         request.setStatus("STARTED");
         request.setStartedAt(message.startedAt());
         request.setExpiresAt(message.expiresAt());
         request.setUpdatedAt(Instant.now());
         requestRepository.save(request);
 
-        ProjectionGenerationEntity generation = generationRepository.findById(request.getGenerationId())
-                .orElseThrow(() -> new IllegalStateException("Projection generation does not exist"));
         if ("SNAPSHOT_REQUESTED".equals(generation.getStatus())) {
             generation.setStatus("SNAPSHOT_LOADING");
             generation.setSnapshotId(message.snapshotId().toString());
@@ -161,7 +156,9 @@ public class SnapshotControlMessageHandler {
         if (!"STARTED".equals(request.getStatus()) && !"COMPLETED".equals(request.getStatus())) {
             throw new IllegalStateException("SNAPSHOT_COMPLETED received before SNAPSHOT_STARTED");
         }
-        if (message.snapshotId() == null || !message.snapshotId().toString().equals(request.getSnapshotId())) {
+        ProjectionGenerationEntity generation = generationRepository.findById(request.getGenerationId())
+                .orElseThrow(() -> new IllegalStateException("Projection generation does not exist"));
+        if (message.snapshotId() == null || !message.snapshotId().toString().equals(generation.getSnapshotId())) {
             throw new IllegalArgumentException("SNAPSHOT_COMPLETED snapshotId does not match request");
         }
         if (!snapshotDataTopic.equals(message.dataTopic())) {
@@ -237,8 +234,6 @@ public class SnapshotControlMessageHandler {
         request.setUpdatedAt(Instant.now());
         requestRepository.save(request);
 
-        ProjectionGenerationEntity generation = generationRepository.findById(request.getGenerationId())
-                .orElseThrow(() -> new IllegalStateException("Projection generation does not exist"));
         generation.setSnapshotExpiresAt(message.expiresAt());
         generationRepository.save(generation);
         // Completion of the control stream is not completion of snapshot loading.
