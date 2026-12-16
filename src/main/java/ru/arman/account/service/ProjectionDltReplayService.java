@@ -139,6 +139,13 @@ public class ProjectionDltReplayService {
         if (key != null && key.startsWith("base64:")) {
             throw new IllegalStateException("A valid replacement string key is required for this DLT record");
         }
+        if (!"CUTOVER_BARRIER".equals(value.path("eventType").asText())) {
+            String eventAccountId = value.path("accountId").asText(null);
+            if (eventAccountId == null || !eventAccountId.equals(key)) {
+                throw new IllegalStateException(
+                        "Kafka record key must match accountId in the repaired account-state event");
+            }
+        }
 
         ConsumerRecord<String, JsonNode> originalRecord = new ConsumerRecord<>(
                 topic, partition, offset, key, value);
