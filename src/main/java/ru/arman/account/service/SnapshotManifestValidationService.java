@@ -1,0 +1,120 @@
+package ru.arman.account.service;
+
+import java.time.Instant;
+import java.util.UUID;
+import lombok.RequiredArgsConstructor;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+import ru.arman.account.entity.ProjectionGenerationEntity;
+import ru.arman.account.entity.ProjectionGenerationPartitionProgressId;
+import ru.arman.account.entity.ProjectionSnapshotPartitionId;
+import ru.arman.account.entity.ProjectionSnapshotRequestEntity;
+import ru.arman.account.repository.ProjectionGenerationPartitionProgressRepository;
+import ru.arman.account.repository.ProjectionGenerationRepository;
+import ru.arman.account.repository.ProjectionSnapshotManifestRepository;
+import ru.arman.account.repository.ProjectionSnapshotPartitionRepository;
+import ru.arman.account.repository.ProjectionSnapshotRequestRepository;
+
+@Service
+@RequiredArgsConstructor
+public class SnapshotManifestValidationService {
+    private final ProjectionSnapshotRequestRepository requestRepository;
+    private final ProjectionSnapshotManifestRepository manifestRepository;
+    private final ProjectionSnapshotPartitionRepository partitionRepository;
+    private final ProjectionGenerationPartitionProgressRepository progressRepository;
+    private final ProjectionGenerationRepository generationRepository;
+    private final ProjectionGenerationService generationService;
+
+    @Transactional
+    public void validatePartition(UUID generationId, UUID requestId, int partitionId) {
+        var request = requestRepository.findById(requestId).orElse(null);
+        var manifest = manifestRepository.findById(requestId).orElse(null);
+        if (request == null || manifest == null || !generationId.equals(request.getGenerationId())) {
+            return;
+        }
+
+        var partition = partitionRepository.findById(new ProjectionSnapshotPartitionId(requestId, partitionId))
+                .orElseThrow(() -> new IllegalStateException("Snapshot partition progress is missing"));
+        if (partition.getEndOffsetExclusive() == null || partition.getExpectedRecordCount() == null
+                || partition.getExpectedChecksum() == null) {
+            return;
+        }
+
+        var progressId = new ProjectionGenerationPartitionProgressId(
+                generationId, manifest.getDataTopic(), partitionId);
+        var progress = progressRepository.findById(progressId)
+                .orElseThrow(() -> new IllegalStateException("Snapshot data offset progress is missing"));
+        if (progress.getNextOffsetToProcess() < partition.getEndOffsetExclusive()) {
+            return;
+        }
+
+        if (partition.getActualRecordCount() == null
+                || !partition.getExpectedRecordCount().equals(partition.getActualRecordCount())
+                || !partition.getExpectedChecksum().equalsIgnoreCase(partition.getActualChecksum())) {
+            partition.setValidationStatus("INVALID");
+            partitionRepository.save(partition);
+            failSnapshot(request, generationId,
+                    "Snapshot partition validation failed for partition " + partitionId);
+            return;
+        }
+
+        if (!"VALID".equals(partition.getValidationStatus())) {
+            partition.setValidationStatus("VALID");
+            partition.setValidatedAt(Instant.now());
+            partitionRepository.save(partition);
+        }
+        validateWholeManifest(request, generationId);
+    }
+
+    private void validateWholeManifest(ProjectionSnapshotRequestEntity request, UUID generationId) {
+        var manifest = manifestRepository.findById(request.getRequestId()).orElseThrow();
+        var partitions = partitionRepository.findAllByIdRequestId(request.getRequestId());
+        if (partitions.size() != manifest.getPartitionCount()
+                || partitions.stream().anyMatch(partition -> !"VALID".equals(partition.getValidationStatus()))) {
+            return;
+        }
+
+        long actualTotal = partitions.stream()
+                .map(ProjectionSnapshotPartitionEntityView::count)
+                .reduce(0L, Math::addExact);
+        if (actualTotal != manifest.getTotalAccounts()) {
+            failSnapshot(request, generationId,
+                    "Snapshot total account count does not match the manifest");
+            return;
+        }
+
+        ProjectionGenerationEntity generation = generationRepository.findById(generationId)
+                .orElseThrow(() -> new IllegalStateException("Projection generation does not exist"));
+        if ("SNAPSHOT_LOADING".equals(generation.getStatus())) {
+            generationService.markSnapshotValidating(generationId);
+            generationService.markCatchingUp(generationId);
+        } else if ("ACTIVE".equals(generation.getStatus())) {
+            generation.setHealthStatus("HEALTHY");
+            generation.setLastError(null);
+            generationRepository.save(generation);
+        }
+    }
+
+    private void failSnapshot(ProjectionSnapshotRequestEntity request, UUID generationId, String reason) {
+        request.setStatus("FAILED");
+        request.setFailureReason(reason);
+        request.setUpdatedAt(Instant.now());
+        requestRepository.save(request);
+
+        ProjectionGenerationEntity generation = generationRepository.findById(generationId)
+                .orElseThrow(() -> new IllegalStateException("Projection generation does not exist"));
+        if ("ACTIVE".equals(generation.getStatus())) {
+            generation.setHealthStatus("DEGRADED");
+            generation.setLastError(reason);
+            generationRepository.save(generation);
+        } else if (!"FAILED".equals(generation.getStatus())) {
+            generationService.failGeneration(generationId, reason);
+        }
+    }
+
+    private static final class ProjectionSnapshotPartitionEntityView {
+        private static Long count(ru.arman.account.entity.ProjectionSnapshotPartitionEntity entity) {
+            return entity.getActualRecordCount();
+        }
+    }
+}
