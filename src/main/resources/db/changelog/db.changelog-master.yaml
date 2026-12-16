@@ -180,6 +180,15 @@ databaseChangeLog:
                   name: exception_message
                   type: TEXT
               - column:
+                  name: record_key
+                  type: TEXT
+              - column:
+                  name: record_payload
+                  type: TEXT
+              - column:
+                  name: record_headers
+                  type: TEXT
+              - column:
                   name: status
                   type: VARCHAR(20)
                   defaultValue: UNRESOLVED
