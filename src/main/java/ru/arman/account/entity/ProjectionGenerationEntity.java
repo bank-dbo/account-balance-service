@@ -29,17 +29,8 @@ public class ProjectionGenerationEntity {
     @Column(name = "snapshot_id", length = 128)
     private String snapshotId;
 
-    @Column(name = "snapshot_token", columnDefinition = "TEXT")
-    private String snapshotToken;
-
     @Column(name = "snapshot_expires_at")
     private Instant snapshotExpiresAt;
-
-    @Column(name = "snapshot_cursor", columnDefinition = "TEXT")
-    private String snapshotCursor;
-
-    @Column(name = "kafka_topic", length = 249)
-    private String kafkaTopic;
 
     @Column(name = "created_at", nullable = false, insertable = false, updatable = false)
     private Instant createdAt;
