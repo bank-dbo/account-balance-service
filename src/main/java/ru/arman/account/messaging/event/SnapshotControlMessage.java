@@ -23,7 +23,6 @@ public record SnapshotControlMessage(
 ) {
     public record PartitionManifest(
             int partition,
-            long startOffset,
             long endOffsetExclusive,
             long recordCount,
             String checksum
