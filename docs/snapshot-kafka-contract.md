@@ -1,0 +1,85 @@
+# Kafka snapshot stream contract (v1)
+
+This document describes the contract expected by DBO. The ABS publisher is external to this repository; no ABS-side implementation is included here.
+
+## Topics and keys
+
+| Topic | Direction | Kafka key |
+|---|---|---|
+| `account-state-updates` | ABS → DBO live state | `accountId` |
+| `account-state-snapshot-requests` | DBO → ABS request | `requestId` |
+| `account-state-snapshot-data` | ABS → DBO snapshot records | `accountId` |
+| `account-state-snapshot-control` | ABS → DBO lifecycle/manifest | `requestId` |
+
+The topic names are configurable in DBO. All topics must exist before the application starts. The snapshot data and control topics must retain records long enough for a DBO generation to finish or resume its import.
+
+## Request
+
+DBO captures the latest offsets of the live, snapshot-data and snapshot-control topics, persists them, starts its three consumers from those offsets, and only then publishes the request.
+
+Example:
+
+```json
+{
+  "messageType": "SNAPSHOT_REQUEST",
+  "schemaVersion": 1,
+  "requestId": "uuid",
+  "scope": "ALL_ACCOUNTS",
+  "reason": "INITIAL_SYNC",
+  "liveStartOffsets": {"0": 100, "1": 200},
+  "snapshotDataStartOffsets": {"0": 300, "1": 400},
+  "snapshotControlStartOffsets": {"0": 500},
+  "requestedAt": "2026-12-16T10:00:00Z"
+}
+```
+
+ABS must treat `requestId` as an idempotency key. Republishing the same request must return the same logical snapshot and `snapshotId`, not start a second export.
+
+## Snapshot data
+
+The data topic contains one complete account-state record per account, including closed accounts and deletion tombstones required by the agreed scope. Account and balance state are sent together so the DBO can apply the two independent versions atomically.
+
+The record has `messageType=ACCOUNT_STATE_SNAPSHOT`, `schemaVersion=1`, `requestId`, `snapshotId`, a stable `eventId`, `sourceSystem=ABS`, `accountId`, `accountVersion`, `balanceVersion`, `account`, `balance`, and `occurredAt`. Monetary values are decimal strings with at most four fractional digits. The Kafka key must equal `accountId`.
+
+The ABS snapshot and live stream must use the same per-account version domains. A snapshot record must represent a consistent account-and-balance state. Every change not represented by that record must eventually be emitted to the live stream with a higher corresponding version. A deleted account must be represented explicitly; absence from the snapshot is not a deletion signal.
+
+## Control messages
+
+All control records use `requestId` as the Kafka key and include `schemaVersion=1`, `requestId`, `sourceSystem=ABS`, and the requested scope.
+
+- `SNAPSHOT_STARTED`: `snapshotId`, `startedAt`, `expiresAt`.
+- `SNAPSHOT_COMPLETED`: `snapshotId`, `dataTopic`, `totalAccounts`, `partitionCount`, `checksumAlgorithm`, `partitions`, `completedAt`, `expiresAt`.
+- `SNAPSHOT_FAILED`: `failureReason`.
+
+The `partitions` array has one entry for every partition captured by DBO. Each entry contains `partition`, `endOffsetExclusive`, `recordCount`, and `checksum`.
+
+`endOffsetExclusive` is the Kafka offset immediately after the final snapshot record for that partition. For an empty partition it equals the captured start offset. It is not a count of records. Kafka offsets can contain gaps, so `recordCount` is supplied independently and is the number of snapshot records for this request in that partition. `totalAccounts` must equal the sum of partition record counts.
+
+ABS must publish all snapshot data records successfully before publishing `SNAPSHOT_COMPLETED`. Use an idempotent producer and `acks=all`; publish the manifest only after the send acknowledgements are received. The control and data topics have no cross-topic ordering guarantee: DBO may receive the completion manifest before it has consumed the final data records.
+
+Only one snapshot export may write to the shared snapshot-data topic at a time. Requests may be queued, but records belonging to different snapshots must not be interleaved. This keeps each request's partition offset range unambiguous.
+
+## Checksum algorithm: SHA-256-CHAIN-V1
+
+The checksum covers the complete JSON value of each snapshot data record (not Kafka headers or the key), in increasing Kafka offset order within each partition.
+
+1. Canonicalize each JSON value as compact UTF-8 JSON:
+   - sort object property names in ascending lexicographic order;
+   - preserve array element order;
+   - encode strings using JSON escaping;
+   - encode integer values as base-10 integers without leading zeros;
+   - encode decimal values in plain notation with trailing zeros removed;
+   - encode booleans and null as JSON literals.
+2. Initialize the chain state to 32 zero bytes.
+3. For each record, calculate `H(i) = SHA-256(H(i-1) || canonicalJson(record))`, where `||` is byte concatenation.
+4. Publish the final chain state as 64 lowercase hexadecimal characters.
+
+For a partition with no snapshot records, the checksum is 64 zero characters. The DBO consumer implements this exact algorithm. Any change to canonicalization or the chain formula requires a new checksum algorithm identifier and schema/contract version.
+
+## Delivery and recovery requirements
+
+- ABS keeps the same `eventId` when retrying the same logical snapshot record.
+- ABS keeps the same `requestId` and `snapshotId` for retries of one request.
+- DBO consumes at least once and persists projection changes, processed-event idempotency, partition progress, record count and rolling checksum in one PostgreSQL transaction.
+- DBO does not treat `SNAPSHOT_COMPLETED` as proof that the data import is finished. It validates each partition only after its consumer progress reaches `endOffsetExclusive`, then compares count and checksum.
+- The snapshot is eligible for catch-up only after every partition and the total account count validate successfully.
