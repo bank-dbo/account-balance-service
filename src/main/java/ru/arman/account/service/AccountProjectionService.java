@@ -72,6 +72,7 @@ public class AccountProjectionService {
                         event.accountId(), generationId)
                 .orElseGet(AccountEntity::new);
 
+        rejectAccountResurrection(account, event.accountVersion(), event.deleted());
         if (account.getAccountId() == null || event.accountVersion() > account.getAccountVersion()) {
             account.setGenerationId(generationId);
             account.setAccountId(event.accountId());
@@ -196,6 +197,7 @@ public class AccountProjectionService {
                         event.accountId(), generationId)
                 .orElseGet(AccountEntity::new);
 
+        rejectAccountResurrection(account, event.accountVersion(), event.account().deleted());
         if (account.getAccountId() == null || event.accountVersion() > account.getAccountVersion()) {
             account.setGenerationId(generationId);
             account.setAccountId(event.accountId());
@@ -245,6 +247,13 @@ public class AccountProjectionService {
 
         markProcessed(event.eventId(), generationId);
         advanceProgress(generationId, position);
+    }
+
+    private void rejectAccountResurrection(AccountEntity current, long incomingVersion, boolean incomingDeleted) {
+        if (current.getAccountId() != null && current.isDeleted() && !incomingDeleted
+                && incomingVersion > current.getAccountVersion()) {
+            throw new IllegalStateException("A deleted account cannot be resurrected by a newer accountVersion");
+        }
     }
 
     private void validateAccountStateSnapshot(AccountStateSnapshotEvent event) {
