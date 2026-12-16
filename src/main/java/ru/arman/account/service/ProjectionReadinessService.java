@@ -8,6 +8,7 @@ import java.util.stream.Collectors;
 import lombok.RequiredArgsConstructor;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
+import ru.arman.account.entity.ProjectionGenerationEntity;
 import ru.arman.account.entity.ProjectionGenerationPartitionProgressEntity;
 import ru.arman.account.entity.ProjectionSnapshotRequestEntity;
 import ru.arman.account.repository.ProjectionGenerationDltFailureRepository;
@@ -28,11 +29,19 @@ public class ProjectionReadinessService {
     private final ProjectionSnapshotPartitionRepository snapshotPartitionRepository;
     private final ProjectionGenerationPartitionProgressRepository progressRepository;
     private final ProjectionGenerationDltFailureRepository dltFailureRepository;
+    private final ru.arman.account.repository.ProjectionGenerationRepository generationRepository;
 
     @Value("${app.kafka.topics.account-state-updates}")
     private String liveUpdatesTopic;
 
     public void assertReady(UUID generationId) {
+        ProjectionGenerationEntity generation = generationRepository.findById(generationId)
+                .orElseThrow(() -> new IllegalStateException("Projection generation does not exist: " + generationId));
+        if (!"HEALTHY".equals(generation.getHealthStatus())) {
+            throw new IllegalStateException("Generation health is " + generation.getHealthStatus()
+                    + "; reason: " + generation.getHealthReason());
+        }
+
         ProjectionSnapshotRequestEntity request = snapshotRequestRepository.findByGenerationId(generationId)
                 .orElseThrow(() -> new IllegalStateException("Snapshot request is missing for generation " + generationId));
 
