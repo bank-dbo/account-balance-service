@@ -16,6 +16,7 @@ import ru.arman.account.entity.ProjectionGenerationEntity;
 import ru.arman.account.repository.ProjectionGenerationRepository;
 import ru.arman.account.service.ProjectionDltReplayService;
 import ru.arman.account.service.ProjectionDltRepairService;
+import ru.arman.account.service.ProjectionDltRepairAuditService;
 import ru.arman.account.service.ProjectionGenerationAbortService;
 import ru.arman.account.service.ProjectionGenerationActivationService;
 import ru.arman.account.service.ProjectionGenerationService;
@@ -31,6 +32,7 @@ public class ProjectionGenerationAdminController {
     private final ProjectionGenerationRepository generationRepository;
     private final ProjectionDltReplayService dltReplayService;
     private final ProjectionDltRepairService dltRepairService;
+    private final ProjectionDltRepairAuditService dltRepairAuditService;
 
     @PostMapping
     public CreateGenerationResponse createGeneration() {
@@ -82,6 +84,26 @@ public class ProjectionGenerationAdminController {
                 failure.getStatus(),
                 failure.getResolvedAt()
         );
+    }
+
+    @GetMapping("/{generationId}/dlt-repairs")
+    public List<DltRepairHistoryResponse> getDltRepairHistory(@PathVariable UUID generationId) {
+        return dltRepairAuditService.findHistory(generationId).stream()
+                .map(repair -> new DltRepairHistoryResponse(
+                        repair.getRepairId(),
+                        repair.getTopic(),
+                        repair.getPartitionId(),
+                        repair.getRecordOffset(),
+                        repair.getReplacementRecordKey(),
+                        repair.getReplacementRecordPayload(),
+                        repair.getReason(),
+                        repair.getRequestedBy(),
+                        repair.getStatus(),
+                        repair.getCreatedAt(),
+                        repair.getCompletedAt(),
+                        repair.getFailureMessage()
+                ))
+                .toList();
     }
 
     @PostMapping("/{generationId}/dlt-failures/repair")
