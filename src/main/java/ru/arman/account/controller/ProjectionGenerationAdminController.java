@@ -48,6 +48,8 @@ public class ProjectionGenerationAdminController {
         return new GenerationStatusResponse(
                 generation.getGenerationId(),
                 generation.getStatus(),
+                generation.getHealthStatus(),
+                generation.getHealthReason(),
                 generation.getSnapshotId(),
                 generation.getSnapshotExpiresAt(),
                 generation.getCreatedAt(),
@@ -165,6 +167,8 @@ public class ProjectionGenerationAdminController {
     public record GenerationStatusResponse(
             UUID generationId,
             String status,
+            String healthStatus,
+            String healthReason,
             String snapshotId,
             Instant snapshotExpiresAt,
             Instant createdAt,
