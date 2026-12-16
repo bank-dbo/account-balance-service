@@ -60,6 +60,7 @@ public class SnapshotDataMessageHandler {
 
         ProjectionGenerationEntity generation = generationRepository.findById(generationId)
                 .orElseThrow(() -> new IllegalStateException("Projection generation does not exist"));
+        SnapshotGenerationPolicy.assertAllowed(generation, request);
         if (generation.getSnapshotId() != null
                 && !generation.getSnapshotId().equals(event.snapshotId().toString())) {
             throw new IllegalArgumentException("Snapshot data snapshotId does not match the active request");
