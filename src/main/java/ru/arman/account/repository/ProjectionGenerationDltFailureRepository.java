@@ -47,4 +47,12 @@ public interface ProjectionGenerationDltFailureRepository
             Integer partitionId,
             String status
     );
+
+    java.util.Optional<ProjectionGenerationDltFailureEntity>
+    findFirstByIdGenerationIdAndIdTopicAndIdPartitionIdAndStatusOrderByIdRecordOffsetAsc(
+            UUID generationId,
+            String topic,
+            Integer partitionId,
+            String status
+    );
 }
