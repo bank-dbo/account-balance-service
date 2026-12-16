@@ -9,4 +9,6 @@ public interface ProjectionSnapshotRequestRepository
         extends JpaRepository<ProjectionSnapshotRequestEntity, UUID> {
 
     Optional<ProjectionSnapshotRequestEntity> findByGenerationId(UUID generationId);
+
+    java.util.List<ProjectionSnapshotRequestEntity> findAllByStatusOrderByRequestedAtAsc(String status);
 }
