@@ -19,6 +19,7 @@ import ru.arman.account.repository.ProcessedEventRepository;
 import ru.arman.account.repository.ProjectionControlRepository;
 import ru.arman.account.repository.ProjectionGenerationPartitionProgressRepository;
 import ru.arman.account.repository.ProjectionSnapshotRequestRepository;
+import ru.arman.account.repository.ProjectionGenerationDltFailureRepository;
 
 @Service
 @RequiredArgsConstructor
@@ -33,6 +34,7 @@ public class AccountProjectionService {
     private final ProjectionControlRepository projectionControlRepository;
     private final ProjectionGenerationPartitionProgressRepository progressRepository;
     private final ProjectionSnapshotRequestRepository snapshotRequestRepository;
+    private final ProjectionGenerationDltFailureRepository dltFailureRepository;
 
     @Transactional
     public void applyAccountSnapshot(AccountSnapshotEvent event) {
@@ -309,11 +311,23 @@ public class AccountProjectionService {
             return;
         }
 
+        long nextOffsetToProcess = Math.addExact(position.offset(), 1);
+        // A later successful record must not move the durable projection cursor
+        // past an earlier record that is still waiting in DLT.
+        var firstUnresolvedDlt = dltFailureRepository
+                .findFirstByIdGenerationIdAndIdTopicAndIdPartitionIdAndStatusOrderByIdRecordOffsetAsc(
+                        generationId, position.topic(), position.partition(), "UNRESOLVED");
+        if (firstUnresolvedDlt.isPresent()) {
+            nextOffsetToProcess = Math.min(
+                    nextOffsetToProcess,
+                    firstUnresolvedDlt.get().getId().getRecordOffset());
+        }
+
         int updated = progressRepository.advanceProgress(
                 generationId,
                 position.topic(),
                 position.partition(),
-                Math.addExact(position.offset(), 1)
+                nextOffsetToProcess
         );
         if (updated != 1) {
             throw new IllegalStateException("Kafka partition progress was not initialized for generation "
