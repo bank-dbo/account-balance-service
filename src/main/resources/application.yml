@@ -36,8 +36,11 @@ spring:
         spring.json.use.type.headers: false
         spring.json.value.default.type: com.fasterxml.jackson.databind.JsonNode
     producer:
+      acks: all
       key-serializer: org.apache.kafka.common.serialization.StringSerializer
       value-serializer: org.apache.kafka.common.serialization.StringSerializer
+      properties:
+        enable.idempotence: true
   security:
     oauth2:
       resourceserver:
