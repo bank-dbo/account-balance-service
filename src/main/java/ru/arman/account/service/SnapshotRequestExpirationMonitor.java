@@ -1,5 +1,6 @@
 package ru.arman.account.service;
 
+import java.time.Duration;
 import java.time.Instant;
 import java.util.List;
 import lombok.RequiredArgsConstructor;
@@ -21,6 +22,28 @@ public class SnapshotRequestExpirationMonitor {
     private final ProjectionSnapshotPartitionRepository partitionRepository;
     private final ProjectionGenerationRepository generationRepository;
     private final ProjectionGenerationService generationService;
+
+    @org.springframework.beans.factory.annotation.Value("${app.kafka.snapshot-response-timeout:2m}")
+    private Duration publishedResponseTimeout;
+
+    @Scheduled(fixedDelayString = "${app.kafka.snapshot-response-check-interval:30000}")
+    @Transactional
+    public void retryUnacknowledgedPublishedRequests() {
+        Instant now = Instant.now();
+        Instant publishedBefore = now.minus(publishedResponseTimeout);
+        String reason = "ABS did not acknowledge the snapshot request in time; retrying the same requestId";
+        for (var request : requestRepository.findAllByStatusIn(List.of("PUBLISHED"))) {
+            if (request.getPublishedAt() == null || request.getPublishedAt().isAfter(publishedBefore)) {
+                continue;
+            }
+            int updated = requestRepository.rescheduleUnacknowledgedPublishedRequest(
+                    request.getRequestId(), publishedBefore, now, reason);
+            if (updated == 1) {
+                log.warn("Snapshot request did not receive SNAPSHOT_STARTED; scheduling idempotent retry: requestId={}",
+                        request.getRequestId());
+            }
+        }
+    }
 
     @Scheduled(fixedDelayString = "${app.kafka.snapshot-expiration-check-interval:30000}")
     @Transactional
