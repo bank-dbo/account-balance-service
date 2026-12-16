@@ -46,13 +46,17 @@ public class ProjectionConsumerIdlePositionListener {
                 continue;
             }
 
-            if (!containerManager.isSafeToCheckpoint(generationId, partition)) {
-                log.debug("Skipping idle position checkpoint while a record is retrying: generation={}, partition={}",
-                        generationId, partition.partition());
-                continue;
-            }
-
             try {
+                // A DLT replay may have committed while its after-commit cursor update
+                // failed. Reconcile the in-memory guard from durable DLT state before
+                // deciding whether an idle position can be checkpointed.
+                containerManager.refreshDltState(generationId, partition.topic(), partition.partition());
+                if (!containerManager.isSafeToCheckpoint(generationId, partition)) {
+                    log.debug("Skipping idle position checkpoint while a record is retrying: generation={}, partition={}",
+                            generationId, partition.partition());
+                    continue;
+                }
+
                 long position = consumer.position(partition);
                 int updated = progressRepository.advanceProgress(
                         generationId, partition.topic(), partition.partition(), position);
