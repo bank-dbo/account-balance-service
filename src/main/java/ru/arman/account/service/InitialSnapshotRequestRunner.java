@@ -95,7 +95,7 @@ public class InitialSnapshotRequestRunner implements ApplicationRunner {
         }
         long validatedRecordCount = partitions.stream()
                 .map(partition -> partition.getActualRecordCount())
-                .reduce(0L, Math::addExact);
+                .reduce(0L, (left, right) -> Math.addExact(left, right));
         return validatedRecordCount == manifest.getTotalAccounts();
     }
 }
