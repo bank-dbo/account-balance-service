@@ -1,5 +1,7 @@
 package ru.arman.account.repository;
 
+import java.util.List;
+import java.util.UUID;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Modifying;
 import org.springframework.data.jpa.repository.Query;
@@ -10,10 +12,17 @@ import ru.arman.account.entity.ProjectionGenerationPartitionProgressId;
 public interface ProjectionGenerationPartitionProgressRepository extends JpaRepository<
         ProjectionGenerationPartitionProgressEntity, ProjectionGenerationPartitionProgressId> {
 
+    @Query("select progress from ProjectionGenerationPartitionProgressEntity progress "
+            + "where progress.id.generationId = :generationId and progress.id.topic = :topic")
+    List<ProjectionGenerationPartitionProgressEntity> findAllByGenerationAndTopic(
+            @Param("generationId") UUID generationId,
+            @Param("topic") String topic
+    );
+
     @Query("select count(progress) from ProjectionGenerationPartitionProgressEntity progress "
             + "where progress.id.generationId = :generationId and progress.id.topic = :topic")
     long countPartitions(
-            @Param("generationId") java.util.UUID generationId,
+            @Param("generationId") UUID generationId,
             @Param("topic") String topic
     );
 
@@ -27,7 +36,7 @@ public interface ProjectionGenerationPartitionProgressRepository extends JpaRepo
               AND partition_id = :partitionId
             """, nativeQuery = true)
     int advanceProgress(
-            @Param("generationId") java.util.UUID generationId,
+            @Param("generationId") UUID generationId,
             @Param("topic") String topic,
             @Param("partitionId") int partitionId,
             @Param("nextOffsetToProcess") long nextOffsetToProcess
