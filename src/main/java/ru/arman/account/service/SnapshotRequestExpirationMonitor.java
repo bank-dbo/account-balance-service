@@ -4,7 +4,6 @@ import java.time.Instant;
 import java.util.List;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
-import org.springframework.beans.factory.annotation.Value;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.annotation.Transactional;
@@ -22,9 +21,6 @@ public class SnapshotRequestExpirationMonitor {
     private final ProjectionSnapshotPartitionRepository partitionRepository;
     private final ProjectionGenerationRepository generationRepository;
     private final ProjectionGenerationService generationService;
-
-    @Value("${app.kafka.snapshot-expiration-check-interval:30000}")
-    private long checkIntervalMillis;
 
     @Scheduled(fixedDelayString = "${app.kafka.snapshot-expiration-check-interval:30000}")
     @Transactional
