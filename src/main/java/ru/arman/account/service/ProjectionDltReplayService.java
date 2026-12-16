@@ -7,6 +7,7 @@ import java.time.Instant;
 import java.util.List;
 import java.util.UUID;
 import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
 import org.apache.kafka.clients.consumer.ConsumerRecord;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -24,6 +25,7 @@ import ru.arman.account.repository.ProjectionGenerationRepository;
 
 @Service
 @RequiredArgsConstructor
+@Slf4j
 public class ProjectionDltReplayService {
     private static final String UNRESOLVED = "UNRESOLVED";
     private static final String RESOLVED = "RESOLVED";
@@ -178,7 +180,16 @@ public class ProjectionDltReplayService {
         TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
             @Override
             public void afterCommit() {
-                containerManager.markPartitionRecovered(generationId, topic, partition, offset);
+                try {
+                    containerManager.markPartitionRecovered(generationId, topic, partition, offset);
+                } catch (RuntimeException exception) {
+                    // The DLT resolution and projection update are already committed.
+                    // Do not report the audited repair as failed because only the
+                    // secondary cursor refresh failed; idle-position reconciliation
+                    // will refresh the in-memory DLT guard from PostgreSQL.
+                    log.error("DLT replay committed but partition cursor recovery failed: generation={}, topic={}, partition={}, offset={}",
+                            generationId, topic, partition, offset, exception);
+                }
             }
         });
         return resolvedFailure;
