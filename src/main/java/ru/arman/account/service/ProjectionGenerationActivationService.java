@@ -8,7 +8,6 @@ import ru.arman.account.entity.ProjectionControlEntity;
 import ru.arman.account.entity.ProjectionGenerationEntity;
 import ru.arman.account.messaging.consumer.ProjectionGenerationKafkaContainerManager;
 import ru.arman.account.repository.ProjectionControlRepository;
-import ru.arman.account.repository.AccountSyncStateRepository;
 import ru.arman.account.repository.ProjectionGenerationRepository;
 
 @Service
@@ -18,7 +17,6 @@ public class ProjectionGenerationActivationService {
     private static final String CONTROL_KEY = "ACCOUNT_STATE";
 
     private final ProjectionControlRepository controlRepository;
-    private final AccountSyncStateRepository syncStateRepository;
     private final ProjectionGenerationRepository generationRepository;
     private final ProjectionGenerationKafkaContainerManager containerManager;
     private final ProjectionGenerationActivationPersistenceService persistenceService;
