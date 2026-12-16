@@ -1,10 +1,13 @@
 package ru.arman.account.service;
 
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.TimeUnit;
+import java.util.stream.Collectors;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.apache.kafka.clients.admin.AdminClient;
@@ -32,29 +35,62 @@ public class ProjectionCatchUpService {
             throw new IllegalStateException("No live Kafka partition progress found for generation " + generationId);
         }
 
-        Map<TopicPartition, OffsetSpec> offsetRequests = new HashMap<>();
-        for (ProjectionGenerationPartitionProgressEntity progress : progressRows) {
-            TopicPartition topicPartition = new TopicPartition(
-                    liveUpdatesTopic, progress.getId().getPartitionId());
-            offsetRequests.put(topicPartition, OffsetSpec.latest());
-        }
-
         try {
-            Map<TopicPartition, org.apache.kafka.clients.admin.ListOffsetsResult.ListOffsetsResultInfo> endOffsets =
-                    adminClient.listOffsets(offsetRequests).all().get(15, TimeUnit.SECONDS);
+            var descriptions = adminClient.describeTopics(List.of(liveUpdatesTopic))
+                    .all().get(15, TimeUnit.SECONDS);
+            var description = descriptions.get(liveUpdatesTopic);
+            if (description == null) {
+                throw new IllegalStateException("Live Kafka topic does not exist: " + liveUpdatesTopic);
+            }
+
+            Set<Integer> actualPartitions = description.partitions().stream()
+                    .map(partition -> partition.partition())
+                    .collect(Collectors.toSet());
+            Set<Integer> persistedPartitions = progressRows.stream()
+                    .map(progress -> progress.getId().getPartitionId())
+                    .collect(Collectors.toSet());
+            if (!actualPartitions.equals(persistedPartitions)) {
+                throw new IllegalStateException("Persisted projection partitions do not match Kafka topic "
+                        + liveUpdatesTopic + " (persisted=" + persistedPartitions
+                        + ", actual=" + actualPartitions + "). A controlled projection rebuild is required.");
+            }
+
+            Map<TopicPartition, OffsetSpec> beginningRequests = new HashMap<>();
+            Map<TopicPartition, OffsetSpec> endRequests = new HashMap<>();
+            for (Integer partitionId : actualPartitions) {
+                TopicPartition topicPartition = new TopicPartition(liveUpdatesTopic, partitionId);
+                beginningRequests.put(topicPartition, OffsetSpec.earliest());
+                endRequests.put(topicPartition, OffsetSpec.latest());
+            }
+
+            var beginningOffsets = adminClient.listOffsets(beginningRequests).all()
+                    .get(15, TimeUnit.SECONDS);
+            var endOffsets = adminClient.listOffsets(endRequests).all()
+                    .get(15, TimeUnit.SECONDS);
 
             Map<Integer, Long> lagByPartition = new HashMap<>();
             for (ProjectionGenerationPartitionProgressEntity progress : progressRows) {
-                TopicPartition topicPartition = new TopicPartition(
-                        liveUpdatesTopic, progress.getId().getPartitionId());
+                int partitionId = progress.getId().getPartitionId();
+                TopicPartition topicPartition = new TopicPartition(liveUpdatesTopic, partitionId);
+                long beginningOffset = beginningOffsets.get(topicPartition).offset();
                 long endOffset = endOffsets.get(topicPartition).offset();
                 Long nextOffset = progress.getNextOffsetToProcess();
-                if (nextOffset == null || nextOffset > endOffset) {
+
+                if (nextOffset == null) {
+                    throw new IllegalStateException("Persisted projection offset is null for "
+                            + liveUpdatesTopic + ":" + partitionId);
+                }
+                if (nextOffset < beginningOffset) {
+                    throw new IllegalStateException("Kafka history required by projection generation was deleted for "
+                            + liveUpdatesTopic + ":" + partitionId + " (next=" + nextOffset
+                            + ", beginning=" + beginningOffset + "). A fresh snapshot is required.");
+                }
+                if (nextOffset > endOffset) {
                     throw new IllegalStateException("Persisted projection offset is beyond Kafka end offset for "
-                            + liveUpdatesTopic + ":" + topicPartition.partition()
+                            + liveUpdatesTopic + ":" + partitionId
                             + " (next=" + nextOffset + ", end=" + endOffset + ")");
                 }
-                lagByPartition.put(topicPartition.partition(), endOffset - nextOffset);
+                lagByPartition.put(partitionId, endOffset - nextOffset);
             }
 
             boolean caughtUp = lagByPartition.values().stream().allMatch(lag -> lag == 0L);
