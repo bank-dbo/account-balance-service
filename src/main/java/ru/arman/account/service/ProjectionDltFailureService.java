@@ -15,15 +15,21 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import ru.arman.account.entity.ProjectionGenerationDltFailureEntity;
 import ru.arman.account.entity.ProjectionGenerationDltFailureEntity.DltFailureId;
+import ru.arman.account.entity.ProjectionGenerationEntity;
 import ru.arman.account.repository.ProjectionGenerationDltFailureRepository;
+import ru.arman.account.repository.ProjectionGenerationRepository;
 
 @Slf4j
 @Service
 @RequiredArgsConstructor
 public class ProjectionDltFailureService {
     private static final String UNRESOLVED = "UNRESOLVED";
+    private static final String ACTIVE = "ACTIVE";
+    private static final String DEGRADED = "DEGRADED";
+    private static final String DLT_HEALTH_REASON_PREFIX = "DLT:";
 
     private final ProjectionGenerationDltFailureRepository failureRepository;
+    private final ProjectionGenerationRepository generationRepository;
     private final ObjectMapper objectMapper;
 
     @Transactional
@@ -35,6 +41,10 @@ public class ProjectionDltFailureService {
         if (generationId == null || record == null || exception == null) {
             throw new IllegalArgumentException("Generation, Kafka record and exception are required");
         }
+
+        ProjectionGenerationEntity generation = generationRepository.findByIdForUpdate(generationId)
+                .orElseThrow(() -> new IllegalStateException(
+                        "Projection generation does not exist: " + generationId));
 
         DltFailureId id = new DltFailureId(
                 generationId,
@@ -58,6 +68,17 @@ public class ProjectionDltFailureService {
         failure.setStatus(UNRESOLVED);
         failure.setLastSeenAt(Instant.now());
         failureRepository.save(failure);
+
+        if (ACTIVE.equals(generation.getStatus())) {
+            generation.setHealthStatus(DEGRADED);
+            if (generation.getHealthReason() == null
+                    || generation.getHealthReason().startsWith(DLT_HEALTH_REASON_PREFIX)) {
+                generation.setHealthReason(DLT_HEALTH_REASON_PREFIX
+                        + " unresolved Kafka record at "
+                        + record.topic() + ":" + record.partition() + "@" + record.offset());
+            }
+            generationRepository.save(generation);
+        }
 
         log.warn(
                 "Kafka record marked as unresolved DLT failure: generation={}, topic={}, partition={}, offset={}",
