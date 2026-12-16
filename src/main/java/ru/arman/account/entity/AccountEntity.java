@@ -60,7 +60,7 @@ public class AccountEntity {
     private long accountVersion;
 
     @Column(name = "restrictions_version", nullable = false)
-    private long restrictionsVersion;
+    private long restrictionsVersion = -1L;
 
     @Column(name = "abs_updated_at", nullable = false)
     private Instant absUpdatedAt;
