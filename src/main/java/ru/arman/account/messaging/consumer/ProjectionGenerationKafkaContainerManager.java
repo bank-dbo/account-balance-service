@@ -89,6 +89,8 @@ public class ProjectionGenerationKafkaContainerManager {
             ContainerProperties properties = new ContainerProperties(topic);
             properties.setGroupId(groupId);
             properties.setAckMode(ContainerProperties.AckMode.RECORD);
+            // Persist consumer positions after an empty poll so trailing Kafka offset gaps do not block catch-up.
+            properties.setIdleEventInterval(1_000L);
             properties.setConsumerRebalanceListener(new ConsumerAwareRebalanceListener() {
                 @Override
                 public void onPartitionsAssigned(Consumer<?, ?> consumer, Collection<TopicPartition> partitions) {
