@@ -771,23 +771,7 @@ databaseChangeLog:
         - sql:
             sql: ALTER TABLE projection_snapshot_partition ADD CONSTRAINT chk_projection_snapshot_partition_record_count CHECK ((expected_record_count IS NULL OR expected_record_count >= 0) AND actual_record_count >= 0)
         - sql:
-            sql: ALTER TABLE projection_snapshot_partition ADD CONSTRAINT chk_projection_snapshot_partition_checksum CHECK ((expected_checksum IS NULL OR expected_checksum ~ '^[0-9a-fA-F]{64}
-        - sql:
-            sql: ALTER TABLE projection_snapshot_partition ADD CONSTRAINT chk_projection_snapshot_partition_validation_status CHECK (validation_status IN ('PENDING', 'PROCESSING', 'VALID', 'INVALID'))
-  - include:
-      file: db/changelog/002-create-sync-tables.yaml
-  - include:
-      file: db/changelog/003-extend-account-sync-state.yaml
-  - include:
-      file: db/changelog/004-add-snapshot-expiration.yaml) AND (actual_checksum IS NULL OR actual_checksum ~ '^[0-9a-fA-F]{64}
-        - sql:
-            sql: ALTER TABLE projection_snapshot_partition ADD CONSTRAINT chk_projection_snapshot_partition_validation_status CHECK (validation_status IN ('PENDING', 'PROCESSING', 'VALID', 'INVALID'))
-  - include:
-      file: db/changelog/002-create-sync-tables.yaml
-  - include:
-      file: db/changelog/003-extend-account-sync-state.yaml
-  - include:
-      file: db/changelog/004-add-snapshot-expiration.yaml))
+            sql: ALTER TABLE projection_snapshot_partition ADD CONSTRAINT chk_projection_snapshot_partition_checksum CHECK ((expected_checksum IS NULL OR expected_checksum ~ '^[0-9a-fA-F]{64}$') AND (actual_checksum IS NULL OR actual_checksum ~ '^[0-9a-fA-F]{64}$'))
         - sql:
             sql: ALTER TABLE projection_snapshot_partition ADD CONSTRAINT chk_projection_snapshot_partition_validation_status CHECK (validation_status IN ('PENDING', 'PROCESSING', 'VALID', 'INVALID'))
   - include:
