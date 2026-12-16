@@ -20,6 +20,7 @@ import ru.arman.account.entity.AccountRestrictionsEntity;
 import ru.arman.account.entity.ProjectionControlEntity;
 import ru.arman.account.entity.ProjectionGenerationEntity;
 import ru.arman.account.grpc.GetAccountStateResponse;
+import ru.arman.account.grpc.RestrictionSnapshot;
 import ru.arman.account.repository.AccountBalanceRepository;
 import ru.arman.account.repository.AccountRepository;
 import ru.arman.account.repository.AccountRestrictionsRepository;
@@ -139,7 +140,7 @@ public class GrpcAccountProjectionWriter {
             GetAccountStateResponse state,
             boolean newAccountProjection
     ) {
-        List<GetAccountStateResponse.RestrictionSnapshot> incoming = state.getRestrictionsList();
+        List<RestrictionSnapshot> incoming = state.getRestrictionsList();
         if (newAccountProjection || state.getRestrictionsVersion() > account.getRestrictionsVersion()) {
             restrictionsRepository.deleteAllByGenerationIdAndAccountId(generationId, accountId);
             for (var data : incoming) {
@@ -165,7 +166,7 @@ public class GrpcAccountProjectionWriter {
 
     private boolean sameRestrictions(
             List<AccountRestrictionsEntity> current,
-            List<GetAccountStateResponse.RestrictionSnapshot> incoming
+            List<RestrictionSnapshot> incoming
     ) {
         if (current.size() != incoming.size()) {
             return false;
