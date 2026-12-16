@@ -39,8 +39,11 @@ public class ProjectionDltErrorHandlerFactory {
 
         DefaultErrorHandler errorHandler = new DefaultErrorHandler(
                 (record, exception) -> {
-                    dltFailureService.recordFailure(generationId, record, exception);
+                    // Persist the failure only after Kafka confirms the DLT publish.
+                    // Otherwise a failed DLT send could leave a false unresolved failure
+                    // and degrade the active projection even though no DLT record exists.
                     recoverer.accept(record, exception);
+                    dltFailureService.recordFailure(generationId, record, exception);
                 },
                 new FixedBackOff(1_000L, 3L)
         );
