@@ -7,4 +7,6 @@ import ru.arman.account.entity.AccountBalanceEntity;
 
 public interface AccountBalanceRepository extends JpaRepository<AccountBalanceEntity, AccountBalanceEntity.AccountBalanceId> {
     Optional<AccountBalanceEntity> findByGenerationIdAndAccountId(UUID generationId, UUID accountId);
+
+    void deleteByGenerationIdAndAccountId(UUID generationId, UUID accountId);
 }
