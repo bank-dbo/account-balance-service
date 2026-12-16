@@ -1,6 +1,7 @@
 package ru.arman.account.dto;
 
 import java.time.Instant;
+import java.util.List;
 import java.util.UUID;
 
 public record AccountResponse(
@@ -12,5 +13,6 @@ public record AccountResponse(
         Instant openedAt,
         Instant closedAt,
         long accountVersion,
-        Instant lastUpdatedAt
+        Instant lastUpdatedAt,
+        List<AccountRestrictionResponse> restrictions
 ) {}
