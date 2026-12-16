@@ -29,6 +29,7 @@ public class AccountQueryService {
     private static final String CONTROL_KEY = "ACCOUNT_STATE";
 
     private final AccountRepository accountRepository;
+    private final AccountPointLookupService pointLookupService;
     private final AccountBalanceRepository balanceRepository;
     private final AccountRestrictionsRepository restrictionsRepository;
     private final ProjectionControlRepository projectionControlRepository;
@@ -125,8 +126,19 @@ public class AccountQueryService {
     }
 
     private AccountEntity findOwnedAccount(UUID accountId, UUID customerId) {
+        UUID generationId = activeGenerationId();
+        var account = accountRepository.findByAccountIdAndGenerationIdAndCustomerIdAndIsDeletedFalse(
+                accountId, generationId, customerId);
+        if (account.isPresent()) {
+            return account.get();
+        }
+        if (accountRepository.findByAccountIdAndGenerationId(accountId, generationId).isPresent()) {
+            throw new ResponseStatusException(HttpStatus.NOT_FOUND, "Account not found");
+        }
+
+        pointLookupService.loadIfMissing(generationId, accountId, customerId);
         return accountRepository.findByAccountIdAndGenerationIdAndCustomerIdAndIsDeletedFalse(
-                        accountId, activeGenerationId(), customerId)
+                        accountId, generationId, customerId)
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Account not found"));
     }
 
