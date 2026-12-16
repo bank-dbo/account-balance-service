@@ -23,8 +23,9 @@ See [Kafka snapshot contract](docs/snapshot-kafka-contract.md) and [REST API con
 | `account-state-snapshot-requests` | DBO → ABS | Initial snapshot / rebuild requests |
 | `account-state-snapshot-data` | ABS → DBO | Full account-state snapshot records |
 | `account-state-snapshot-control` | ABS → DBO | Snapshot started/completed/failed messages and manifest |
+| `account-state-updates.DLT` | DBO internal | Quarantined live-event failures |
 
-The live and snapshot-data record key is `accountId`; request and control keys are `requestId`. Snapshot-data records contain the account and balance state together. The ABS side must preserve request idempotency and publish a completion manifest only after all snapshot-data sends have been acknowledged.
+The live and snapshot-data record key is `accountId`; request and control keys are `requestId`. Snapshot-data records contain the account and balance state together. The ABS side must preserve request idempotency and publish a completion manifest only after all snapshot-data sends have been acknowledged. The DLT topic must have the same partition count as the live topic. The snapshot-data topic must use `cleanup.policy=delete` and retain records long enough for every active or building generation to finish or resume its import. All topics must exist before the service starts.
 
 ### Live event contract
 
