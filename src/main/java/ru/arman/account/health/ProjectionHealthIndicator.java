@@ -76,7 +76,7 @@ public class ProjectionHealthIndicator implements HealthIndicator {
 
         long validatedAccountCount = partitions.stream()
                 .map(partition -> partition.getActualRecordCount())
-                .reduce(0L, Math::addExact);
+                .reduce(0L, (left, right) -> Math.addExact(left, right));
         if (validatedAccountCount != manifest.getTotalAccounts()) {
             return degraded(generationId, "Validated snapshot account count does not match the manifest");
         }
