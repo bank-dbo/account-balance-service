@@ -11,7 +11,6 @@ import org.springframework.beans.factory.annotation.Value;
 import org.springframework.kafka.core.KafkaTemplate;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Component;
-import org.springframework.transaction.annotation.Transactional;
 import ru.arman.account.entity.ProjectionSnapshotRequestEntity;
 import ru.arman.account.messaging.event.SnapshotRequestMessage;
 import ru.arman.account.repository.ProjectionSnapshotRequestRepository;
@@ -26,21 +25,27 @@ public class SnapshotRequestPublisher {
     private final ProjectionSnapshotRequestRepository requestRepository;
     private final KafkaTemplate<String, String> kafkaTemplate;
     private final ObjectMapper objectMapper;
+    private final SnapshotKafkaOffsetCaptureService offsetCaptureService;
 
     @Value("${app.kafka.topics.account-state-snapshot-requests:account-state-snapshot-requests}")
     private String requestTopic;
 
     @Scheduled(fixedDelayString = "${app.kafka.snapshot-request-publish-interval:5000}")
-    @Transactional
     public void publishPendingRequests() {
         for (ProjectionSnapshotRequestEntity request : requestRepository.findAllByStatusOrderByRequestedAtAsc(PENDING)) {
             try {
+                offsetCaptureService.capture(request.getRequestId());
+                request = requestRepository.findById(request.getRequestId())
+                        .orElseThrow(() -> new IllegalStateException("Snapshot request disappeared"));
                 SnapshotRequestMessage message = new SnapshotRequestMessage(
                         "SNAPSHOT_REQUEST",
                         1,
                         request.getRequestId(),
                         request.getScope(),
                         request.getReason(),
+                        request.getLiveStartOffsets(),
+                        request.getSnapshotDataStartOffsets(),
+                        request.getSnapshotControlStartOffsets(),
                         request.getRequestedAt()
                 );
                 String payload = objectMapper.writeValueAsString(message);
