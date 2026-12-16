@@ -27,6 +27,8 @@ public class SnapshotRequestPublisher {
     private final ObjectMapper objectMapper;
     private final SnapshotKafkaOffsetCaptureService offsetCaptureService;
     private final ru.arman.account.messaging.consumer.SnapshotControlKafkaContainerManager controlContainerManager;
+    private final ru.arman.account.messaging.consumer.ProjectionGenerationKafkaContainerManager liveContainerManager;
+    private final ru.arman.account.repository.ProjectionGenerationRepository generationRepository;
 
     @Value("${app.kafka.topics.account-state-snapshot-requests:account-state-snapshot-requests}")
     private String requestTopic;
@@ -38,6 +40,10 @@ public class SnapshotRequestPublisher {
                 offsetCaptureService.capture(request.getRequestId());
                 request = requestRepository.findById(request.getRequestId())
                         .orElseThrow(() -> new IllegalStateException("Snapshot request disappeared"));
+                var generation = generationRepository.findById(request.getGenerationId())
+                        .orElseThrow(() -> new IllegalStateException("Projection generation disappeared"));
+                boolean building = !"ACTIVE".equals(generation.getStatus());
+                liveContainerManager.start(request.getGenerationId(), building);
                 controlContainerManager.start(request.getGenerationId());
                 SnapshotRequestMessage message = new SnapshotRequestMessage(
                         "SNAPSHOT_REQUEST",
@@ -55,13 +61,15 @@ public class SnapshotRequestPublisher {
                         .get(10, TimeUnit.SECONDS);
                 ProjectionSnapshotRequestEntity latest = requestRepository.findById(request.getRequestId())
                         .orElseThrow(() -> new IllegalStateException("Snapshot request disappeared after publish"));
+                if (latest.getPublishedAt() == null) {
+                    latest.setPublishedAt(Instant.now());
+                }
                 if (PENDING.equals(latest.getStatus())) {
                     latest.setStatus(PUBLISHED);
-                    latest.setPublishedAt(Instant.now());
                     latest.setFailureReason(null);
-                    latest.setUpdatedAt(Instant.now());
-                    requestRepository.save(latest);
                 }
+                latest.setUpdatedAt(Instant.now());
+                requestRepository.save(latest);
                 log.info("Snapshot request published: requestId={}, generation={}, topic={}",
                         request.getRequestId(), request.getGenerationId(), requestTopic);
             } catch (Exception exception) {
