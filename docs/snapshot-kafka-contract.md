@@ -41,7 +41,7 @@ The data topic contains one complete account-state record per account, including
 
 The record has `messageType=ACCOUNT_STATE_SNAPSHOT`, `schemaVersion=1`, `requestId`, `snapshotId`, a stable `eventId`, `sourceSystem=ABS`, `accountId`, `accountVersion`, `balanceVersion`, `account`, `balance`, and `occurredAt`. Monetary values are plain decimal strings (not JSON numbers or exponent notation), with at most four fractional digits and at most fifteen integer digits, matching PostgreSQL `NUMERIC(19,4)`. The Kafka key must equal `accountId`.
 
-The ABS snapshot and live stream must use the same per-account version domains. A snapshot record must represent a consistent account-and-balance state. Every change not represented by that record must eventually be emitted to the live stream with a higher corresponding version. A deleted account must be represented explicitly; absence from the snapshot is not a deletion signal.
+The ABS snapshot and live stream must use the same per-account version domains. Each `eventId` must be globally unique per logical event across the live and snapshot streams; retries of one logical event must retain the same `eventId`. A snapshot record must represent a consistent account-and-balance state. Every change not represented by that record must eventually be emitted to the live stream with a higher corresponding version. A deleted account must be represented explicitly; absence from the snapshot is not a deletion signal.
 
 ## Control messages
 
