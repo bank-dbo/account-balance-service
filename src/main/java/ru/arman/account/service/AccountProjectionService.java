@@ -82,9 +82,14 @@ public class AccountProjectionService {
             account.setStatus(event.status());
             account.setOpenedAt(event.openedAt());
             account.setClosedAt(event.closedAt());
+            account.setDeleted(event.deleted());
+            account.setDeletedAt(event.deletedAt());
             account.setAccountVersion(event.accountVersion());
             account.setAbsUpdatedAt(event.occurredAt());
             accountRepository.save(account);
+        } else if (event.accountVersion() == account.getAccountVersion()
+                && !sameAccountSnapshotState(account, event)) {
+            throw new IllegalStateException("Conflicting account payload for the same accountVersion");
         }
 
         markProcessed(event.eventId(), generationId);
@@ -139,6 +144,11 @@ public class AccountProjectionService {
             balance.setBalanceVersion(event.balanceVersion());
             balance.setAbsUpdatedAt(event.occurredAt());
             balanceRepository.save(balance);
+        } else if (event.balanceVersion() == balance.getBalanceVersion()
+                && (balance.getCurrentBalance().compareTo(event.currentBalance()) != 0
+                || balance.getAvailableBalance().compareTo(event.availableBalance()) != 0
+                || balance.getBlockedAmount().compareTo(event.blockedAmount()) != 0)) {
+            throw new IllegalStateException("Conflicting balance payload for the same balanceVersion");
         }
 
         markProcessed(event.eventId(), generationId);
@@ -342,9 +352,21 @@ public class AccountProjectionService {
                 || event.accountNumberMasked().length() > 32 || isBlank(event.accountType())
                 || event.accountType().length() > 30 || isBlank(event.currency()) || event.currency().length() != 3
                 || isBlank(event.status()) || event.status().length() > 20 || event.accountVersion() < 0
-                || event.occurredAt() == null) {
+                || (event.deleted() != (event.deletedAt() != null)) || event.occurredAt() == null) {
             throw new IllegalArgumentException("Invalid ABS account snapshot event");
         }
+    }
+
+    private boolean sameAccountSnapshotState(AccountEntity account, AccountSnapshotEvent event) {
+        return java.util.Objects.equals(account.getCustomerId(), event.customerId())
+                && java.util.Objects.equals(account.getAccountNumberMasked(), event.accountNumberMasked())
+                && java.util.Objects.equals(account.getAccountType(), event.accountType())
+                && java.util.Objects.equals(account.getCurrency(), event.currency())
+                && java.util.Objects.equals(account.getStatus(), event.status())
+                && java.util.Objects.equals(account.getOpenedAt(), event.openedAt())
+                && java.util.Objects.equals(account.getClosedAt(), event.closedAt())
+                && account.isDeleted() == event.deleted()
+                && java.util.Objects.equals(account.getDeletedAt(), event.deletedAt());
     }
 
     private void validateBalanceEvent(AccountBalanceSnapshotEvent event) {
