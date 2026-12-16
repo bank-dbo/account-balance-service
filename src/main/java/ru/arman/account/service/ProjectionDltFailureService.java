@@ -1,65 +1,108 @@
 package ru.arman.account.service;
 
+import com.fasterxml.jackson.core.JsonProcessingException;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import java.nio.charset.StandardCharsets;
 import java.time.Instant;
+import java.util.ArrayList;
+import java.util.Base64;
 import java.util.List;
+import java.util.Map;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.apache.kafka.clients.consumer.ConsumerRecord;
+import org.apache.kafka.common.header.Header;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import ru.arman.account.entity.ProjectionGenerationDltFailureEntity;
 import ru.arman.account.entity.ProjectionGenerationDltFailureEntity.DltFailureId;
 import ru.arman.account.repository.ProjectionGenerationDltFailureRepository;
-import ru.arman.account.repository.ProjectionGenerationRepository;
 
 @Slf4j
 @Service
 @RequiredArgsConstructor
 public class ProjectionDltFailureService {
     private static final String UNRESOLVED = "UNRESOLVED";
-    private static final List<String> TRACKED_GENERATION_STATUSES = List.of(
-            "ACTIVE",
-            "BUILDING",
-            "SNAPSHOT_LOADING",
-            "SNAPSHOT_EXPIRED",
-            "CATCHING_UP",
-            "READY_TO_ACTIVATE"
-    );
 
-    private final ProjectionGenerationRepository generationRepository;
     private final ProjectionGenerationDltFailureRepository failureRepository;
+    private final ObjectMapper objectMapper;
 
     @Transactional
-    public void recordFailure(ConsumerRecord<?, ?> record, Exception exception) {
-        String exceptionType = exception.getClass().getName();
-        String exceptionMessage = rootCauseMessage(exception);
+    public void recordFailure(
+            java.util.UUID generationId,
+            ConsumerRecord<?, ?> record,
+            Exception exception
+    ) {
+        if (generationId == null || record == null || exception == null) {
+            throw new IllegalArgumentException("Generation, Kafka record and exception are required");
+        }
 
-        generationRepository.findAllByStatusIn(TRACKED_GENERATION_STATUSES).forEach(generation -> {
-            DltFailureId id = new DltFailureId(
-                    generation.getGenerationId(),
-                    record.topic(),
-                    record.partition(),
-                    record.offset()
-            );
+        DltFailureId id = new DltFailureId(
+                generationId,
+                record.topic(),
+                record.partition(),
+                record.offset()
+        );
 
-            ProjectionGenerationDltFailureEntity failure = failureRepository.findById(id)
-                    .orElseGet(() -> {
-                        ProjectionGenerationDltFailureEntity created = new ProjectionGenerationDltFailureEntity();
-                        created.setId(id);
-                        return created;
-                    });
+        ProjectionGenerationDltFailureEntity failure = failureRepository.findById(id)
+                .orElseGet(() -> {
+                    ProjectionGenerationDltFailureEntity created = new ProjectionGenerationDltFailureEntity();
+                    created.setId(id);
+                    return created;
+                });
 
-            failure.setExceptionType(truncate(exceptionType, 500));
-            failure.setExceptionMessage(truncate(exceptionMessage, 4000));
-            failure.setStatus(UNRESOLVED);
-            failure.setLastSeenAt(Instant.now());
-            failureRepository.save(failure);
+        failure.setExceptionType(truncate(exception.getClass().getName(), 500));
+        failure.setExceptionMessage(truncate(rootCauseMessage(exception), 4000));
+        failure.setRecordKey(serializeKey(record.key()));
+        failure.setRecordPayload(serializePayload(record.value()));
+        failure.setRecordHeaders(serializeHeaders(record));
+        failure.setStatus(UNRESOLVED);
+        failure.setLastSeenAt(Instant.now());
+        failureRepository.save(failure);
 
-            log.warn(
-                    "Kafka record marked as unresolved DLT failure: generation={}, topic={}, partition={}, offset={}",
-                    generation.getGenerationId(), record.topic(), record.partition(), record.offset()
-            );
-        });
+        log.warn(
+                "Kafka record marked as unresolved DLT failure: generation={}, topic={}, partition={}, offset={}",
+                generationId, record.topic(), record.partition(), record.offset()
+        );
+    }
+
+    private String serializeKey(Object key) {
+        if (key == null) {
+            return null;
+        }
+        if (key instanceof byte[] bytes) {
+            return "base64:" + Base64.getEncoder().encodeToString(bytes);
+        }
+        return String.valueOf(key);
+    }
+
+    private String serializePayload(Object payload) {
+        if (payload == null) {
+            return null;
+        }
+        if (payload instanceof byte[] bytes) {
+            return "base64:" + Base64.getEncoder().encodeToString(bytes);
+        }
+        try {
+            return objectMapper.writeValueAsString(payload);
+        } catch (JsonProcessingException exception) {
+            throw new IllegalStateException("Could not preserve original Kafka payload", exception);
+        }
+    }
+
+    private String serializeHeaders(ConsumerRecord<?, ?> record) {
+        List<Map<String, String>> headers = new ArrayList<>();
+        for (Header header : record.headers()) {
+            headers.add(Map.of(
+                    "key", header.key(),
+                    "valueBase64", Base64.getEncoder().encodeToString(header.value())
+            ));
+        }
+        try {
+            return objectMapper.writeValueAsString(headers);
+        } catch (JsonProcessingException exception) {
+            throw new IllegalStateException("Could not preserve original Kafka headers", exception);
+        }
     }
 
     private String rootCauseMessage(Throwable throwable) {
