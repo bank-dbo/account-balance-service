@@ -91,6 +91,6 @@ DLT operations:
 - Replay is allowed only for `ACTIVE`, `CATCHING_UP` and `READY_TO_ACTIVATE` generations. A successful replay marks the failure `RESOLVED`; a processing exception rolls back both the projection change and the resolution.
 - Binary/deserialization-failure payloads are not automatically replayed by this endpoint. They remain unresolved and require a separately audited repair workflow. Never edit the stored original payload silently.
 
-An unresolved DLT failure blocks generation readiness. Build and runtime verification are intentionally not run as part of repository editing.
+An unresolved DLT failure blocks generation readiness.
 
 Build and runtime verification are intentionally not run as part of repository editing.
