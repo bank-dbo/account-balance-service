@@ -11,9 +11,12 @@ import org.springframework.data.repository.query.Param;
 import ru.arman.account.entity.AccountEntity;
 
 public interface AccountRepository extends JpaRepository<AccountEntity, AccountEntity.AccountId> {
-    List<AccountEntity> findAllByGenerationIdAndCustomerIdOrderByCreatedAtDesc(UUID generationId, UUID customerId);
+    List<AccountEntity> findAllByGenerationIdAndCustomerIdAndIsDeletedFalseOrderByCreatedAtDesc(UUID generationId, UUID customerId);
 
     Optional<AccountEntity> findByAccountIdAndGenerationIdAndCustomerId(
+            UUID accountId, UUID generationId, UUID customerId);
+
+    Optional<AccountEntity> findByAccountIdAndGenerationIdAndCustomerIdAndIsDeletedFalse(
             UUID accountId, UUID generationId, UUID customerId);
 
     @Lock(LockModeType.PESSIMISTIC_WRITE)
