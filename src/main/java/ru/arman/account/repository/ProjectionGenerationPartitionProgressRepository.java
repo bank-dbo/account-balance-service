@@ -10,6 +10,13 @@ import ru.arman.account.entity.ProjectionGenerationPartitionProgressId;
 public interface ProjectionGenerationPartitionProgressRepository extends JpaRepository<
         ProjectionGenerationPartitionProgressEntity, ProjectionGenerationPartitionProgressId> {
 
+    @Query("select count(progress) from ProjectionGenerationPartitionProgressEntity progress "
+            + "where progress.id.generationId = :generationId and progress.id.topic = :topic")
+    long countPartitions(
+            @Param("generationId") java.util.UUID generationId,
+            @Param("topic") String topic
+    );
+
     @Modifying
     @Query(value = """
             UPDATE projection_generation_partition_progress
