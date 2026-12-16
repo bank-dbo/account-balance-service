@@ -1,81 +1,84 @@
 package ru.arman.account.service;
 
-import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.UUID;
+import java.util.stream.Collectors;
 import lombok.RequiredArgsConstructor;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
-import ru.arman.account.entity.AccountSyncPartitionStateEntity;
-import ru.arman.account.entity.ProjectionGenerationPartitionBarrierEntity;
 import ru.arman.account.entity.ProjectionGenerationPartitionProgressEntity;
-import ru.arman.account.repository.AccountSyncPartitionStateRepository;
+import ru.arman.account.entity.ProjectionSnapshotRequestEntity;
 import ru.arman.account.repository.ProjectionGenerationDltFailureRepository;
-import ru.arman.account.repository.ProjectionGenerationCutoverRequestRepository;
-import ru.arman.account.repository.ProjectionGenerationPartitionBarrierRepository;
 import ru.arman.account.repository.ProjectionGenerationPartitionProgressRepository;
+import ru.arman.account.repository.ProjectionSnapshotManifestRepository;
+import ru.arman.account.repository.ProjectionSnapshotPartitionRepository;
+import ru.arman.account.repository.ProjectionSnapshotRequestRepository;
 
 @Service
 @RequiredArgsConstructor
 public class ProjectionReadinessService {
-    private static final String SYNC_NAME = "ACCOUNT_STATE";
+    private static final String COMPLETED = "COMPLETED";
+    private static final String VALID = "VALID";
     private static final String UNRESOLVED = "UNRESOLVED";
 
-    private final AccountSyncPartitionStateRepository syncPartitionRepository;
-    private final ProjectionGenerationPartitionBarrierRepository barrierRepository;
+    private final ProjectionSnapshotRequestRepository snapshotRequestRepository;
+    private final ProjectionSnapshotManifestRepository snapshotManifestRepository;
+    private final ProjectionSnapshotPartitionRepository snapshotPartitionRepository;
     private final ProjectionGenerationPartitionProgressRepository progressRepository;
     private final ProjectionGenerationDltFailureRepository dltFailureRepository;
-    private final ProjectionGenerationCutoverRequestRepository cutoverRequestRepository;
+
+    @Value("${app.kafka.topics.account-state-updates}")
+    private String liveUpdatesTopic;
 
     public void assertReady(UUID generationId) {
-        List<AccountSyncPartitionStateEntity> expectedPartitions = syncPartitionRepository.findAll().stream()
-                .filter(row -> SYNC_NAME.equals(row.getId().getSyncName())
-                        && generationId.equals(row.getId().getGenerationId()))
-                .toList();
-        if (expectedPartitions.isEmpty()) {
-            throw new IllegalStateException("Snapshot partition watermarks are missing");
-        }
-        if (expectedPartitions.stream().anyMatch(row -> !row.isOffsetInitialized())) {
-            throw new IllegalStateException("Not all snapshot Kafka offsets were initialized");
+        ProjectionSnapshotRequestEntity request = snapshotRequestRepository.findByGenerationId(generationId)
+                .orElseThrow(() -> new IllegalStateException("Snapshot request is missing for generation " + generationId));
+
+        if (!COMPLETED.equals(request.getStatus())) {
+            throw new IllegalStateException("Snapshot export has not completed for generation " + generationId);
         }
 
-        var cutoverRequest = cutoverRequestRepository.findById(generationId)
-                .orElseThrow(() -> new IllegalStateException("Cutover barrier request is missing"));
-        if (!"REGISTERED".equals(cutoverRequest.getStatus())) {
-            throw new IllegalStateException("ABS cutover barrier response has not been registered yet");
+        var manifest = snapshotManifestRepository.findById(request.getRequestId())
+                .orElseThrow(() -> new IllegalStateException("Validated snapshot manifest is missing"));
+
+        var snapshotPartitions = snapshotPartitionRepository.findAllByIdRequestId(request.getRequestId());
+        if (snapshotPartitions.size() != manifest.getPartitionCount()
+                || snapshotPartitions.stream().anyMatch(partition -> !VALID.equals(partition.getValidationStatus()))) {
+            throw new IllegalStateException("Snapshot manifest partitions have not all been validated");
         }
 
-        List<ProjectionGenerationPartitionBarrierEntity> barriers =
-                barrierRepository.findAllByIdGenerationId(generationId);
-        if (barriers.size() != expectedPartitions.size()) {
-            throw new IllegalStateException("Cutover barrier has not been acknowledged in every snapshot partition");
+        long validatedAccountCount = snapshotPartitions.stream()
+                .mapToLong(partition -> partition.getActualRecordCount() == null
+                        ? 0L : partition.getActualRecordCount())
+                .sum();
+        if (validatedAccountCount != manifest.getTotalAccounts()) {
+            throw new IllegalStateException("Validated snapshot account count does not match the manifest");
         }
 
-        Map<String, ProjectionGenerationPartitionBarrierEntity> barrierByPartition = new HashMap<>();
-        for (ProjectionGenerationPartitionBarrierEntity barrier : barriers) {
-            String key = barrier.getId().getTopic() + ":" + barrier.getId().getPartitionId();
-            if (barrierByPartition.put(key, barrier) != null) {
-                throw new IllegalStateException("Duplicate cutover barrier acknowledgment for " + key);
-            }
+        Map<Integer, Long> liveStartOffsets = request.getLiveStartOffsets();
+        if (liveStartOffsets == null || liveStartOffsets.isEmpty()) {
+            throw new IllegalStateException("Live topic start offsets are missing from the snapshot request");
         }
 
-        String barrierId = barriers.getFirst().getBarrierId();
-        for (AccountSyncPartitionStateEntity expected : expectedPartitions) {
-            String key = expected.getId().getTopic() + ":" + expected.getId().getPartitionId();
-            ProjectionGenerationPartitionBarrierEntity barrier = barrierByPartition.get(key);
-            if (barrier == null || !barrierId.equals(barrier.getBarrierId())) {
-                throw new IllegalStateException("Missing or inconsistent cutover barrier acknowledgment for " + key);
-            }
+        List<ProjectionGenerationPartitionProgressEntity> liveProgress =
+                progressRepository.findAllByGenerationAndTopic(generationId, liveUpdatesTopic);
+        Set<Integer> expectedPartitions = liveStartOffsets.keySet();
+        Set<Integer> initializedPartitions = liveProgress.stream()
+                .map(progress -> progress.getId().getPartitionId())
+                .collect(Collectors.toSet());
 
-            ProjectionGenerationPartitionProgressEntity progress = progressRepository.findById(
-                    new ru.arman.account.entity.ProjectionGenerationPartitionProgressId(
-                            generationId, expected.getId().getTopic(), expected.getId().getPartitionId()
-                    )
-            ).orElseThrow(() -> new IllegalStateException("Partition progress is missing for " + key));
+        if (!expectedPartitions.equals(initializedPartitions)) {
+            throw new IllegalStateException("Live topic partition progress does not match the captured start offsets");
+        }
 
-            long nextOffsetAfterBarrier = barrier.getBarrierOffset() + 1;
-            if (progress.getNextOffsetToProcess() < nextOffsetAfterBarrier) {
-                throw new IllegalStateException("Generation has not processed through cutover barrier for " + key);
+        for (ProjectionGenerationPartitionProgressEntity progress : liveProgress) {
+            long startOffset = liveStartOffsets.get(progress.getId().getPartitionId());
+            if (progress.getNextOffsetToProcess() == null
+                    || progress.getNextOffsetToProcess() < startOffset) {
+                throw new IllegalStateException("Live topic partition has not reached its captured start offset: "
+                        + progress.getId().getPartitionId());
             }
         }
 
