@@ -21,13 +21,13 @@ public class ProjectionSnapshotPartitionEntity {
     @Column(name = "start_offset", nullable = false)
     private Long startOffset;
 
-    @Column(name = "end_offset_exclusive", nullable = false)
+    @Column(name = "end_offset_exclusive")
     private Long endOffsetExclusive;
 
-    @Column(name = "expected_record_count", nullable = false)
+    @Column(name = "expected_record_count")
     private Long expectedRecordCount;
 
-    @Column(name = "expected_checksum", nullable = false, length = 64)
+    @Column(name = "expected_checksum", length = 64)
     private String expectedChecksum;
 
     @Column(name = "actual_record_count", nullable = false)
