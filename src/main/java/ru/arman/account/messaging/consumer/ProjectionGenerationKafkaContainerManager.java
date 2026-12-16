@@ -212,16 +212,26 @@ public class ProjectionGenerationKafkaContainerManager {
         containers.keySet().forEach(this::stop);
     }
 
-    @Transactional(propagation = Propagation.REQUIRES_NEW, readOnly = true)
-    public void markPartitionRecovered(UUID generationId, String topic, int partition) {
+    @Transactional(propagation = Propagation.REQUIRES_NEW)
+    public void markPartitionRecovered(UUID generationId, String topic, int partition, long resolvedOffset) {
         // Re-read durable state after replay commit instead of trusting a count
         // captured earlier in the replay transaction. A concurrent new DLT
         // incident must never be accidentally unblocked by a stale zero count.
         synchronized (checkpointGuard) {
-            boolean unresolvedDlt = dltFailureRepository
-                    .countByIdGenerationIdAndIdTopicAndIdPartitionIdAndStatus(
-                            generationId, topic, partition, "UNRESOLVED") > 0;
+            var firstUnresolvedDlt = dltFailureRepository
+                    .findFirstByIdGenerationIdAndIdTopicAndIdPartitionIdAndStatusOrderByIdRecordOffsetAsc(
+                            generationId, topic, partition, "UNRESOLVED");
+            boolean unresolvedDlt = firstUnresolvedDlt.isPresent();
             checkpointGuard.setDltUnresolved(generationId, topic, partition, unresolvedDlt);
+
+            long nextOffsetToProcess = Math.addExact(resolvedOffset, 1);
+            if (firstUnresolvedDlt.isPresent()) {
+                nextOffsetToProcess = Math.min(
+                        nextOffsetToProcess,
+                        firstUnresolvedDlt.get().getId().getRecordOffset());
+            }
+            progressRepository.advanceProgress(
+                    generationId, topic, partition, nextOffsetToProcess);
         }
     }
 
