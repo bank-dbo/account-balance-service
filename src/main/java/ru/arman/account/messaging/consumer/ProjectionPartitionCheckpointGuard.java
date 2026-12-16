@@ -32,9 +32,12 @@ public class ProjectionPartitionCheckpointGuard {
         state.processingFailed.set(false);
     }
 
+    public void setDltUnresolved(UUID generationId, String topic, int partition, boolean unresolved) {
+        state(generationId, topic, partition).unresolvedDlt.set(unresolved);
+    }
+
     public void markDltResolved(UUID generationId, String topic, int partition) {
-        PartitionState state = state(generationId, topic, partition);
-        state.unresolvedDlt.set(false);
+        setDltUnresolved(generationId, topic, partition, false);
     }
 
     public void clearTransientFailures(UUID generationId) {
