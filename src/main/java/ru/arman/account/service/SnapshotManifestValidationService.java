@@ -3,6 +3,7 @@ package ru.arman.account.service;
 import java.time.Instant;
 import java.util.UUID;
 import lombok.RequiredArgsConstructor;
+import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import ru.arman.account.entity.ProjectionGenerationEntity;
@@ -27,11 +28,28 @@ public class SnapshotManifestValidationService {
     private final ProjectionGenerationDltFailureRepository dltFailureRepository;
     private final ProjectionGenerationService generationService;
 
+    @Scheduled(fixedDelayString = "${app.kafka.snapshot-validation-check-interval:1000}")
+    @Transactional
+    public void validatePendingPartitions() {
+        for (var request : requestRepository.findAllByStatusIn(java.util.List.of("COMPLETED"))) {
+            if (!manifestRepository.existsById(request.getRequestId())) {
+                continue;
+            }
+            for (var partition : partitionRepository.findAllByIdRequestId(request.getRequestId())) {
+                if (!"VALID".equals(partition.getValidationStatus())) {
+                    validatePartition(request.getGenerationId(), request.getRequestId(),
+                            partition.getId().getPartitionId());
+                }
+            }
+        }
+    }
+
     @Transactional
     public void validatePartition(UUID generationId, UUID requestId, int partitionId) {
         var request = requestRepository.findById(requestId).orElse(null);
         var manifest = manifestRepository.findById(requestId).orElse(null);
-        if (request == null || manifest == null || !generationId.equals(request.getGenerationId())) {
+        if (request == null || manifest == null || !generationId.equals(request.getGenerationId())
+                || !"COMPLETED".equals(request.getStatus())) {
             return;
         }
 
