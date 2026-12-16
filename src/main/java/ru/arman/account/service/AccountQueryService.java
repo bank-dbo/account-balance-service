@@ -13,6 +13,7 @@ import ru.arman.account.dto.AccountRestrictionResponse;
 import ru.arman.account.entity.AccountBalanceEntity;
 import ru.arman.account.entity.AccountEntity;
 import ru.arman.account.entity.ProjectionControlEntity;
+import ru.arman.account.entity.ProjectionGenerationEntity;
 import ru.arman.account.repository.AccountBalanceRepository;
 import ru.arman.account.repository.AccountRepository;
 import ru.arman.account.repository.AccountRestrictionsRepository;
@@ -20,6 +21,7 @@ import ru.arman.account.repository.ProjectionSnapshotManifestRepository;
 import ru.arman.account.repository.ProjectionSnapshotPartitionRepository;
 import ru.arman.account.repository.ProjectionSnapshotRequestRepository;
 import ru.arman.account.repository.ProjectionControlRepository;
+import ru.arman.account.repository.ProjectionGenerationRepository;
 
 @Service
 @RequiredArgsConstructor
@@ -30,6 +32,7 @@ public class AccountQueryService {
     private final AccountBalanceRepository balanceRepository;
     private final AccountRestrictionsRepository restrictionsRepository;
     private final ProjectionControlRepository projectionControlRepository;
+    private final ProjectionGenerationRepository generationRepository;
     private final ProjectionSnapshotRequestRepository snapshotRequestRepository;
     private final ProjectionSnapshotManifestRepository snapshotManifestRepository;
     private final ProjectionSnapshotPartitionRepository snapshotPartitionRepository;
@@ -90,6 +93,13 @@ public class AccountQueryService {
                 .orElseThrow(() -> new IllegalStateException("Projection control record was not initialized"));
         if (control.getActiveGenerationId() == null) {
             throw new IllegalStateException("Active projection generation is not configured");
+        }
+        ProjectionGenerationEntity generation = generationRepository.findById(control.getActiveGenerationId())
+                .orElseThrow(() -> new ResponseStatusException(
+                        HttpStatus.SERVICE_UNAVAILABLE, "Active projection generation is missing"));
+        if (!"ACTIVE".equals(generation.getStatus()) || !"HEALTHY".equals(generation.getHealthStatus())) {
+            throw new ResponseStatusException(
+                    HttpStatus.SERVICE_UNAVAILABLE, "Active account projection is degraded or unavailable");
         }
         var request = snapshotRequestRepository.findByGenerationId(control.getActiveGenerationId()).orElse(null);
         boolean synchronizedProjection = request != null && "COMPLETED".equals(request.getStatus());
