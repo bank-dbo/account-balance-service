@@ -1,6 +1,7 @@
 package ru.arman.account.messaging.event;
 
 import java.time.Instant;
+import java.util.List;
 import java.util.UUID;
 
 public record AccountStateSnapshotEvent(
@@ -13,8 +14,10 @@ public record AccountStateSnapshotEvent(
         UUID accountId,
         long accountVersion,
         long balanceVersion,
+        long restrictionsVersion,
         AccountData account,
         BalanceData balance,
+        List<RestrictionData> restrictions,
         Instant occurredAt
 ) {
     public record AccountData(
@@ -34,6 +37,15 @@ public record AccountStateSnapshotEvent(
             String currentBalance,
             String availableBalance,
             String blockedAmount
+    ) {
+    }
+
+    public record RestrictionData(
+            UUID restrictionId,
+            String restrictionType,
+            String reasonCode,
+            String description,
+            Instant startedAt
     ) {
     }
 }
