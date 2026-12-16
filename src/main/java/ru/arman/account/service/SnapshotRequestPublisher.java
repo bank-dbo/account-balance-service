@@ -75,9 +75,13 @@ public class SnapshotRequestPublisher {
                 log.info("Snapshot request published: requestId={}, generation={}, topic={}",
                         request.getRequestId(), request.getGenerationId(), requestTopic);
             } catch (Exception exception) {
-                request.setFailureReason(normalize(exception.getMessage()));
-                request.setUpdatedAt(Instant.now());
-                requestRepository.save(request);
+                ProjectionSnapshotRequestEntity latest = requestRepository.findById(request.getRequestId())
+                        .orElse(null);
+                if (latest != null && PENDING.equals(latest.getStatus())) {
+                    latest.setFailureReason(normalize(exception.getMessage()));
+                    latest.setUpdatedAt(Instant.now());
+                    requestRepository.save(latest);
+                }
                 log.error("Failed to publish snapshot request {}; it will be retried with the same requestId",
                         request.getRequestId(), exception);
             }
