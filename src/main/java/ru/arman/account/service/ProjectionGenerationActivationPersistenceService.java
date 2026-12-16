@@ -3,41 +3,39 @@ package ru.arman.account.service;
 import java.time.Instant;
 import java.util.List;
 import java.util.Set;
-import java.util.stream.Collectors;
 import java.util.UUID;
+import java.util.stream.Collectors;
 import lombok.RequiredArgsConstructor;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
-import ru.arman.account.entity.AccountSyncPartitionStateEntity;
-import ru.arman.account.entity.AccountSyncStateEntity;
 import ru.arman.account.entity.ProjectionControlEntity;
 import ru.arman.account.entity.ProjectionGenerationEntity;
 import ru.arman.account.entity.ProjectionGenerationPartitionProgressEntity;
-import ru.arman.account.entity.ProjectionGenerationPartitionProgressId;
-import ru.arman.account.repository.AccountSyncPartitionStateRepository;
-import ru.arman.account.repository.AccountSyncStateRepository;
 import ru.arman.account.repository.ProjectionControlRepository;
 import ru.arman.account.repository.ProjectionGenerationPartitionProgressRepository;
 import ru.arman.account.repository.ProjectionGenerationRepository;
+import ru.arman.account.repository.ProjectionSnapshotRequestRepository;
 
 @Service
 @RequiredArgsConstructor
 public class ProjectionGenerationActivationPersistenceService {
     private static final String CONTROL_KEY = "ACCOUNT_STATE";
-    private static final String SYNC_NAME = "ACCOUNT_STATE";
     private static final String READY_TO_ACTIVATE = "READY_TO_ACTIVATE";
     private static final String ACTIVE = "ACTIVE";
     private static final String RETIRED = "RETIRED";
-    private static final String SNAPSHOT_EXPIRED = "SNAPSHOT_EXPIRED";
+    private static final String EXPIRED = "EXPIRED";
     private static final UUID INITIAL_GENERATION_ID =
             UUID.fromString("00000000-0000-0000-0000-000000000001");
 
     private final ProjectionControlRepository controlRepository;
     private final ProjectionGenerationRepository generationRepository;
-    private final AccountSyncPartitionStateRepository syncPartitionRepository;
-    private final AccountSyncStateRepository syncStateRepository;
     private final ProjectionGenerationPartitionProgressRepository progressRepository;
+    private final ProjectionSnapshotRequestRepository snapshotRequestRepository;
     private final ProjectionReadinessService readinessService;
+
+    @Value("${app.kafka.topics.account-state-updates}")
+    private String liveUpdatesTopic;
 
     @Transactional
     public ActivationResult activate(UUID requestedGenerationId) {
@@ -67,12 +65,11 @@ public class ProjectionGenerationActivationPersistenceService {
         }
 
         readinessService.assertReady(buildingGenerationId);
-        AccountSyncStateEntity previousSync = syncStateRepository
-                .findBySyncNameAndGenerationId(SYNC_NAME, previousGenerationId).orElse(null);
         boolean replacingExpiredInitialSnapshot = INITIAL_GENERATION_ID.equals(previousGenerationId)
                 && previous.getActivatedAt() == null
-                && previousSync != null
-                && SNAPSHOT_EXPIRED.equals(previousSync.getStatus());
+                && snapshotRequestRepository.findByGenerationId(previousGenerationId)
+                        .map(request -> EXPIRED.equals(request.getStatus()))
+                        .orElse(false);
         if (!replacingExpiredInitialSnapshot) {
             assertBuildingProgressIsNotBehind(previousGenerationId, buildingGenerationId);
         }
@@ -94,56 +91,45 @@ public class ProjectionGenerationActivationPersistenceService {
     }
 
     private void assertBuildingProgressIsNotBehind(UUID activeGenerationId, UUID buildingGenerationId) {
-        List<AccountSyncPartitionStateEntity> allPartitions = syncPartitionRepository.findAll().stream()
-                .filter(row -> SYNC_NAME.equals(row.getId().getSyncName()))
-                .toList();
-        List<AccountSyncPartitionStateEntity> activePartitions = allPartitions.stream()
-                .filter(row -> activeGenerationId.equals(row.getId().getGenerationId()))
-                .toList();
-        Set<String> activePartitionKeys = partitionKeys(activePartitions);
-        Set<String> buildingPartitionKeys = partitionKeys(allPartitions.stream()
-                .filter(row -> buildingGenerationId.equals(row.getId().getGenerationId()))
-                .toList());
+        List<ProjectionGenerationPartitionProgressEntity> activeProgress =
+                progressRepository.findAllByGenerationAndTopic(activeGenerationId, liveUpdatesTopic);
+        List<ProjectionGenerationPartitionProgressEntity> buildingProgress =
+                progressRepository.findAllByGenerationAndTopic(buildingGenerationId, liveUpdatesTopic);
 
-        if (activePartitionKeys.isEmpty()) {
-            throw new IllegalStateException("Active generation has no initialized snapshot partition metadata");
+        Set<Integer> activePartitions = partitionIds(activeProgress);
+        Set<Integer> buildingPartitions = partitionIds(buildingProgress);
+
+        if (activePartitions.isEmpty()) {
+            throw new IllegalStateException("Active generation has no live Kafka partition progress");
         }
-        if (!activePartitionKeys.equals(buildingPartitionKeys)) {
-            throw new IllegalStateException("Active and building generations have different Kafka partition sets; "
+        if (!activePartitions.equals(buildingPartitions)) {
+            throw new IllegalStateException("Active and building generations have different live Kafka partition sets; "
                     + "a consistent rebuild is required before activation");
         }
 
-        for (AccountSyncPartitionStateEntity partition : activePartitions) {
-            if (!partition.isOffsetInitialized()) {
-                throw new IllegalStateException("Active generation has an uninitialized Kafka partition");
+        var buildingByPartition = buildingProgress.stream().collect(Collectors.toMap(
+                row -> row.getId().getPartitionId(),
+                ProjectionGenerationPartitionProgressEntity::getNextOffsetToProcess
+        ));
+
+        for (ProjectionGenerationPartitionProgressEntity active : activeProgress) {
+            int partitionId = active.getId().getPartitionId();
+            Long buildingOffset = buildingByPartition.get(partitionId);
+            Long activeOffset = active.getNextOffsetToProcess();
+            if (activeOffset == null || buildingOffset == null) {
+                throw new IllegalStateException("Live Kafka progress is missing for partition " + partitionId);
             }
-
-            String topic = partition.getId().getTopic();
-            int partitionId = partition.getId().getPartitionId();
-            ProjectionGenerationPartitionProgressId activeId =
-                    new ProjectionGenerationPartitionProgressId(activeGenerationId, topic, partitionId);
-            ProjectionGenerationPartitionProgressId buildingId =
-                    new ProjectionGenerationPartitionProgressId(buildingGenerationId, topic, partitionId);
-
-            ProjectionGenerationPartitionProgressEntity activeProgress = progressRepository.findById(activeId)
-                    .orElseThrow(() -> new IllegalStateException(
-                            "Active generation progress is missing for " + topic + ":" + partitionId));
-            ProjectionGenerationPartitionProgressEntity buildingProgress = progressRepository.findById(buildingId)
-                    .orElseThrow(() -> new IllegalStateException(
-                            "Building generation progress is missing for " + topic + ":" + partitionId));
-
-            if (buildingProgress.getNextOffsetToProcess() < activeProgress.getNextOffsetToProcess()) {
+            if (buildingOffset < activeOffset) {
                 throw new IllegalStateException("Building generation is behind active generation for "
-                        + topic + ":" + partitionId + " (building="
-                        + buildingProgress.getNextOffsetToProcess() + ", active="
-                        + activeProgress.getNextOffsetToProcess() + ")");
+                        + liveUpdatesTopic + ":" + partitionId + " (building="
+                        + buildingOffset + ", active=" + activeOffset + ")");
             }
         }
     }
 
-    private Set<String> partitionKeys(List<AccountSyncPartitionStateEntity> partitions) {
-        return partitions.stream()
-                .map(row -> row.getId().getTopic() + ":" + row.getId().getPartitionId())
+    private Set<Integer> partitionIds(List<ProjectionGenerationPartitionProgressEntity> progress) {
+        return progress.stream()
+                .map(row -> row.getId().getPartitionId())
                 .collect(Collectors.toSet());
     }
 
