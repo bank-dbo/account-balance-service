@@ -1,5 +1,6 @@
 package ru.arman.account.service;
 
+import jakarta.persistence.EntityManager;
 import java.math.BigDecimal;
 import java.util.UUID;
 import lombok.RequiredArgsConstructor;
@@ -31,6 +32,7 @@ public class AccountProjectionService {
     private static final String CONSUMER_NAME = "account-projection";
     private static final String CONTROL_KEY = "ACCOUNT_STATE";
 
+    private final EntityManager entityManager;
     private final AccountRepository accountRepository;
     private final AccountBalanceRepository balanceRepository;
     private final AccountRestrictionsRepository restrictionsRepository;
@@ -72,6 +74,7 @@ public class AccountProjectionService {
             return;
         }
 
+        lockAccount(generationId, event.accountId());
         AccountEntity account = accountRepository.findByAccountIdAndGenerationIdForUpdate(
                         event.accountId(), generationId)
                 .orElseGet(AccountEntity::new);
@@ -138,6 +141,7 @@ public class AccountProjectionService {
             return;
         }
 
+        lockAccount(generationId, event.accountId());
         AccountEntity account = accountRepository.findByAccountIdAndGenerationIdForUpdate(
                         event.accountId(), generationId)
                 .orElseThrow(() -> new IllegalStateException(
@@ -189,6 +193,7 @@ public class AccountProjectionService {
             return;
         }
 
+        lockAccount(generationId, event.accountId());
         AccountEntity account = accountRepository.findByAccountIdAndGenerationIdForUpdate(
                         event.accountId(), generationId)
                 .orElseThrow(() -> new IllegalStateException(
@@ -298,6 +303,7 @@ public class AccountProjectionService {
             return;
         }
 
+        lockAccount(generationId, event.accountId());
         AccountEntity account = accountRepository.findByAccountIdAndGenerationIdForUpdate(
                         event.accountId(), generationId)
                 .orElseGet(AccountEntity::new);
@@ -489,6 +495,14 @@ public class AccountProjectionService {
     public void advanceControlEventProgress(UUID generationId, String topic, int partition, long offset) {
         requireGenerationId(generationId);
         advanceProgress(generationId, new KafkaPosition(topic, partition, offset));
+    }
+
+    private void lockAccount(UUID generationId, UUID accountId) {
+        String lockKey = generationId + ":" + accountId;
+        entityManager.createNativeQuery(
+                        "select pg_advisory_xact_lock(hashtextextended(:lockKey, 0))")
+                .setParameter("lockKey", lockKey)
+                .getSingleResult();
     }
 
     private UUID activeGenerationId() {
