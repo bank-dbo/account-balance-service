@@ -10,6 +10,7 @@ import org.apache.kafka.clients.consumer.ConsumerRecord;
 import org.springframework.stereotype.Component;
 import ru.arman.account.messaging.event.AccountBalanceSnapshotEvent;
 import ru.arman.account.messaging.event.AccountSnapshotEvent;
+import ru.arman.account.messaging.event.AccountRestrictionsSnapshotEvent;
 import ru.arman.account.messaging.event.AccountStateEvent;
 import ru.arman.account.service.AccountProjectionService;
 
@@ -19,6 +20,7 @@ import ru.arman.account.service.AccountProjectionService;
 public class AccountProjectionEventConsumer {
     private static final String ACCOUNT_SNAPSHOT = "ACCOUNT_SNAPSHOT";
     private static final String BALANCE_SNAPSHOT = "BALANCE_SNAPSHOT";
+    private static final String ACCOUNT_RESTRICTIONS_SNAPSHOT = "ACCOUNT_RESTRICTIONS_SNAPSHOT";
 
     private final ObjectMapper objectMapper;
     private final AccountProjectionService projectionService;
@@ -48,6 +50,10 @@ public class AccountProjectionEventConsumer {
                         projectionService.applyBalanceSnapshot(
                                 event, generationId, record.topic(), record.partition(), record.offset()));
             }
+            case ACCOUNT_RESTRICTIONS_SNAPSHOT -> process(
+                    payload, AccountRestrictionsSnapshotEvent.class, event ->
+                            projectionService.applyAccountRestrictionsSnapshot(
+                                    event, generationId, record.topic(), record.partition(), record.offset()));
             default -> throw new IllegalArgumentException("Unsupported account state event type: " + eventType);
         }
 
