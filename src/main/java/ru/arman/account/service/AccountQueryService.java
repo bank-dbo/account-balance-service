@@ -37,8 +37,21 @@ public class AccountQueryService {
     @Transactional(readOnly = true)
     public List<AccountResponse> findAccounts(UUID customerId) {
         UUID generationId = activeGenerationId();
-        return accountRepository.findAllByGenerationIdAndCustomerIdAndIsDeletedFalseOrderByCreatedAtDesc(generationId, customerId)
-                .stream().map(this::toAccountResponse).toList();
+        List<AccountEntity> accounts = accountRepository
+                .findAllByGenerationIdAndCustomerIdAndIsDeletedFalseOrderByCreatedAtDesc(generationId, customerId);
+        if (accounts.isEmpty()) {
+            return List.of();
+        }
+        var accountIds = accounts.stream().map(AccountEntity::getAccountId).toList();
+        var restrictionsByAccountId = restrictionsRepository
+                .findAllByGenerationIdAndAccountIdIn(generationId, accountIds)
+                .stream()
+                .collect(java.util.stream.Collectors.groupingBy(
+                        ru.arman.account.entity.AccountRestrictionsEntity::getAccountId));
+        return accounts.stream()
+                .map(account -> toAccountResponse(
+                        account, restrictionsByAccountId.getOrDefault(account.getAccountId(), List.of())))
+                .toList();
     }
 
     @Transactional(readOnly = true)
@@ -108,20 +121,33 @@ public class AccountQueryService {
     }
 
     private AccountResponse toAccountResponse(AccountEntity account) {
-        List<AccountRestrictionResponse> restrictions =
-                restrictionsRepository.findAllByGenerationIdAndAccountId(
-                                account.getGenerationId(), account.getAccountId())
-                        .stream()
-                        .map(restriction -> new AccountRestrictionResponse(
-                                restriction.getRestrictionId(),
-                                restriction.getRestrictionType(),
-                                restriction.getReasonCode(),
-                                restriction.getDescription(),
-                                restriction.getStartedAt()))
-                        .toList();
+        List<AccountRestrictionResponse> restrictions = restrictionsRepository
+                .findAllByGenerationIdAndAccountId(account.getGenerationId(), account.getAccountId())
+                .stream()
+                .map(this::toRestrictionResponse)
+                .toList();
+        return toAccountResponse(account, restrictions);
+    }
 
+    private AccountResponse toAccountResponse(
+            AccountEntity account, List<ru.arman.account.entity.AccountRestrictionsEntity> restrictions) {
+        return toAccountResponse(account, restrictions.stream().map(this::toRestrictionResponse).toList());
+    }
+
+    private AccountResponse toAccountResponse(
+            AccountEntity account, List<AccountRestrictionResponse> restrictions) {
         return new AccountResponse(account.getAccountId(), account.getAccountNumberMasked(),
                 account.getAccountType(), account.getCurrency(), account.getStatus(), account.getOpenedAt(),
                 account.getClosedAt(), account.getAccountVersion(), account.getAbsUpdatedAt(), restrictions);
+    }
+
+    private AccountRestrictionResponse toRestrictionResponse(
+            ru.arman.account.entity.AccountRestrictionsEntity restriction) {
+        return new AccountRestrictionResponse(
+                restriction.getRestrictionId(),
+                restriction.getRestrictionType(),
+                restriction.getReasonCode(),
+                restriction.getDescription(),
+                restriction.getStartedAt());
     }
 }
