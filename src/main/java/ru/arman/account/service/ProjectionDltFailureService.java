@@ -78,9 +78,17 @@ public class ProjectionDltFailureService {
         failureRepository.save(failure);
 
         if (ACTIVE.equals(generation.getStatus())) {
+            boolean wasHealthy = "HEALTHY".equals(generation.getHealthStatus());
             generation.setHealthStatus(DEGRADED);
-            if (generation.getHealthReason() == null
-                    || generation.getHealthReason().startsWith(DLT_HEALTH_REASON_PREFIX)) {
+            // Do not replace an existing non-DLT degradation reason. It may represent
+            // an independent incident that must survive DLT recovery.
+            if (wasHealthy && (generation.getHealthReason() == null
+                    || generation.getHealthReason().startsWith(DLT_HEALTH_REASON_PREFIX))) {
+                generation.setHealthReason(DLT_HEALTH_REASON_PREFIX
+                        + " unresolved Kafka record at "
+                        + record.topic() + ":" + record.partition() + "@" + record.offset());
+            } else if (generation.getHealthReason() != null
+                    && generation.getHealthReason().startsWith(DLT_HEALTH_REASON_PREFIX)) {
                 generation.setHealthReason(DLT_HEALTH_REASON_PREFIX
                         + " unresolved Kafka record at "
                         + record.topic() + ":" + record.partition() + "@" + record.offset());
