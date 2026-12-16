@@ -30,7 +30,7 @@ public class AccountQueryService {
     @Transactional(readOnly = true)
     public List<AccountResponse> findAccounts(UUID customerId) {
         UUID generationId = activeGenerationId();
-        return accountRepository.findAllByGenerationIdAndCustomerIdOrderByCreatedAtDesc(generationId, customerId)
+        return accountRepository.findAllByGenerationIdAndCustomerIdAndIsDeletedFalseOrderByCreatedAtDesc(generationId, customerId)
                 .stream().map(this::toAccountResponse).toList();
     }
 
