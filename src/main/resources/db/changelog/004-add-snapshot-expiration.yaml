@@ -4,12 +4,6 @@ databaseChangeLog:
       author: Arman Nurgaliev
       changes:
         - addColumn:
-            tableName: account_sync_state
-            columns:
-              - column:
-                  name: snapshot_expires_at
-                  type: TIMESTAMP WITH TIME ZONE
-        - addColumn:
             tableName: projection_snapshot_request
             columns:
               - column:
