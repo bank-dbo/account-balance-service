@@ -8,6 +8,7 @@ Read-only account and balance projection for the DBO channel. The ABS is the sys
 - Kafka carries live account-state changes from ABS to DBO.
 - Debezium + transactional outbox is the expected ABS-side publication mechanism for live changes. ABS implementation is outside this repository.
 - Initial load and full rebuild use a dedicated Kafka snapshot stream. DBO creates a snapshot request; ABS publishes snapshot data and a control manifest.
+- If ABS does not acknowledge a published request with `SNAPSHOT_STARTED` before the configured response timeout, DBO republishes the same request ID. ABS must therefore implement request idempotency as described in the snapshot contract.
 - Snapshot data and control are separate topics. DBO does not rely on their arrival order: it validates per-partition end offsets, record counts and SHA-256 chain checksums from the manifest.
 - A new projection generation is built alongside the active generation. Once the snapshot is validated and live Kafka processing catches up, DBO stops both generation consumers, compares their persisted live offsets and atomically switches the active-generation pointer in PostgreSQL.
 - Redis and gRPC are not used by this service.
@@ -80,6 +81,7 @@ Common overrides:
 - `ACCOUNT_STATE_SNAPSHOT_REQUESTS_TOPIC`
 - `ACCOUNT_STATE_SNAPSHOT_DATA_TOPIC`
 - `ACCOUNT_STATE_SNAPSHOT_CONTROL_TOPIC`
+- `ACCOUNT_STATE_SNAPSHOT_RESPONSE_TIMEOUT` (default `2m`) and `ACCOUNT_STATE_SNAPSHOT_RESPONSE_CHECK_INTERVAL` (default `30000` ms)
 
 The service listens on port `8282`. Actuator exposes health, info and Prometheus metrics. The readiness health group includes the active projection: an unresolved DLT failure marks an active generation `DEGRADED` and makes readiness return HTTP 503. Liveness remains independent, so the process is not restarted solely because projection data is degraded.
 
