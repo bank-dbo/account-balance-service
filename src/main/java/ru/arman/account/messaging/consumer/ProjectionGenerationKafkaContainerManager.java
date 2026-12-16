@@ -241,6 +241,14 @@ public class ProjectionGenerationKafkaContainerManager {
         }
     }
 
+    public void refreshDltState(UUID generationId, String topic, int partition) {
+        var unresolved = dltFailureRepository
+                .findFirstByIdGenerationIdAndIdTopicAndIdPartitionIdAndStatusOrderByIdRecordOffsetAsc(
+                        generationId, topic, partition, "UNRESOLVED")
+                .isPresent();
+        checkpointGuard.setDltUnresolved(generationId, topic, partition, unresolved);
+    }
+
     public boolean isSafeToCheckpoint(UUID generationId, TopicPartition partition) {
         return checkpointGuard.isSafeToCheckpoint(
                 generationId, partition.topic(), partition.partition());
