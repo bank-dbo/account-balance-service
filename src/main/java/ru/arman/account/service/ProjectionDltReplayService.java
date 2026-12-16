@@ -99,6 +99,11 @@ public class ProjectionDltReplayService {
             throw new IllegalArgumentException("Generation and original Kafka record position are required");
         }
 
+        // Always lock the generation before the DLT row. Failure recording uses the same
+        // lock order, preventing a generation-row/DLT-row deadlock during concurrent recovery.
+        ProjectionGenerationEntity generation = generationRepository.findByIdForUpdate(generationId)
+                .orElseThrow(() -> new IllegalArgumentException("Projection generation not found: " + generationId));
+
         DltFailureId failureId = new DltFailureId(generationId, topic, partition, offset);
         ProjectionGenerationDltFailureEntity failure = failureRepository.findByIdForUpdate(failureId)
                 .orElseThrow(() -> new IllegalArgumentException("DLT failure was not found: " + failureId));
@@ -113,9 +118,6 @@ public class ProjectionDltReplayService {
             throw new IllegalStateException(
                     "Replay earlier unresolved DLT records in the same Kafka partition first");
         }
-
-        ProjectionGenerationEntity generation = generationRepository.findByIdForUpdate(generationId)
-                .orElseThrow(() -> new IllegalArgumentException("Projection generation not found: " + generationId));
         boolean building = switch (generation.getStatus()) {
             case ACTIVE -> false;
             case BUILDING, SNAPSHOT_REQUESTED, SNAPSHOT_LOADING, SNAPSHOT_VALIDATING,
