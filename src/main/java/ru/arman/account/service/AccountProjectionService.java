@@ -12,6 +12,7 @@ import ru.arman.account.entity.ProcessedEventEntity.ProcessedEventId;
 import ru.arman.account.entity.ProjectionControlEntity;
 import ru.arman.account.messaging.event.AccountBalanceSnapshotEvent;
 import ru.arman.account.messaging.event.AccountSnapshotEvent;
+import ru.arman.account.messaging.event.AccountStateSnapshotEvent;
 import ru.arman.account.repository.AccountBalanceRepository;
 import ru.arman.account.repository.AccountRepository;
 import ru.arman.account.repository.ProcessedEventRepository;
@@ -138,6 +139,124 @@ public class AccountProjectionService {
 
         markProcessed(event.eventId(), generationId);
         advanceProgress(generationId, kafkaPosition);
+    }
+
+    @Transactional
+    public void applyAccountStateSnapshot(
+            AccountStateSnapshotEvent event,
+            UUID generationId,
+            String topic,
+            int partition,
+            long offset
+    ) {
+        validateAccountStateSnapshot(event);
+        requireGenerationId(generationId);
+        KafkaPosition position = new KafkaPosition(topic, partition, offset);
+
+        if (isAlreadyProcessed(event.eventId(), generationId)) {
+            advanceProgress(generationId, position);
+            return;
+        }
+
+        AccountEntity account = accountRepository.findByAccountIdAndGenerationIdForUpdate(
+                        event.accountId(), generationId)
+                .orElseGet(AccountEntity::new);
+
+        if (account.getAccountId() == null || event.accountVersion() > account.getAccountVersion()) {
+            account.setGenerationId(generationId);
+            account.setAccountId(event.accountId());
+            account.setCustomerId(event.account().customerId());
+            account.setAccountNumberMasked(event.account().accountNumberMasked());
+            account.setAccountType(event.account().accountType());
+            account.setCurrency(event.account().currency());
+            account.setStatus(event.account().status());
+            account.setOpenedAt(event.account().openedAt());
+            account.setClosedAt(event.account().closedAt());
+            account.setDeleted(event.account().deleted());
+            account.setDeletedAt(event.account().deletedAt());
+            account.setAccountVersion(event.accountVersion());
+            account.setAbsUpdatedAt(event.occurredAt());
+            accountRepository.save(account);
+        } else if (event.accountVersion() == account.getAccountVersion()
+                && !sameAccountState(account, event)) {
+            throw new IllegalStateException("Conflicting account payload for the same accountVersion");
+        }
+
+        if (event.balance() != null) {
+            AccountBalanceEntity balance = balanceRepository.findByGenerationIdAndAccountId(
+                            generationId, event.accountId())
+                    .orElseGet(AccountBalanceEntity::new);
+            BigDecimal current = new BigDecimal(event.balance().currentBalance());
+            BigDecimal available = new BigDecimal(event.balance().availableBalance());
+            BigDecimal blocked = new BigDecimal(event.balance().blockedAmount());
+
+            if (balance.getAccountId() == null || event.balanceVersion() > balance.getBalanceVersion()) {
+                balance.setGenerationId(generationId);
+                balance.setAccountId(event.accountId());
+                balance.setCurrentBalance(current);
+                balance.setAvailableBalance(available);
+                balance.setBlockedAmount(blocked);
+                balance.setBalanceVersion(event.balanceVersion());
+                balance.setAbsUpdatedAt(event.occurredAt());
+                balanceRepository.save(balance);
+            } else if (event.balanceVersion() == balance.getBalanceVersion()
+                    && (balance.getCurrentBalance().compareTo(current) != 0
+                    || balance.getAvailableBalance().compareTo(available) != 0
+                    || balance.getBlockedAmount().compareTo(blocked) != 0)) {
+                throw new IllegalStateException("Conflicting balance payload for the same balanceVersion");
+            }
+        }
+
+        markProcessed(event.eventId(), generationId);
+        advanceProgress(generationId, position);
+    }
+
+    private void validateAccountStateSnapshot(AccountStateSnapshotEvent event) {
+        if (event == null || !"ACCOUNT_STATE_SNAPSHOT".equals(event.messageType())
+                || event.schemaVersion() != 1 || event.requestId() == null || event.snapshotId() == null
+                || event.eventId() == null || event.accountId() == null || !"ABS".equals(event.sourceSystem())
+                || event.accountVersion() < 0 || event.balanceVersion() < 0 || event.occurredAt() == null
+                || event.account() == null || event.account().customerId() == null
+                || isBlank(event.account().accountNumberMasked())
+                || event.account().accountNumberMasked().length() > 32
+                || isBlank(event.account().accountType()) || event.account().accountType().length() > 30
+                || isBlank(event.account().currency()) || event.account().currency().length() != 3
+                || isBlank(event.account().status()) || event.account().status().length() > 20
+                || (event.account().deleted() != (event.account().deletedAt() != null))
+                || (!event.account().deleted() && event.balance() == null)) {
+            throw new IllegalArgumentException("Invalid ABS account state snapshot");
+        }
+
+        if (event.balance() != null) {
+            BigDecimal current = parseAmount(event.balance().currentBalance());
+            BigDecimal available = parseAmount(event.balance().availableBalance());
+            BigDecimal blocked = parseAmount(event.balance().blockedAmount());
+            if (!isValidAmount(current) || !isValidAmount(available)
+                    || !isValidAmount(blocked) || blocked.signum() < 0) {
+                throw new IllegalArgumentException("Invalid monetary values in account state snapshot");
+            }
+        }
+    }
+
+    private BigDecimal parseAmount(String value) {
+        try {
+            return value == null ? null : new BigDecimal(value);
+        } catch (NumberFormatException exception) {
+            throw new IllegalArgumentException("Snapshot monetary value must be a decimal string", exception);
+        }
+    }
+
+    private boolean sameAccountState(AccountEntity account, AccountStateSnapshotEvent event) {
+        var data = event.account();
+        return account.getCustomerId().equals(data.customerId())
+                && account.getAccountNumberMasked().equals(data.accountNumberMasked())
+                && account.getAccountType().equals(data.accountType())
+                && account.getCurrency().equals(data.currency())
+                && account.getStatus().equals(data.status())
+                && java.util.Objects.equals(account.getOpenedAt(), data.openedAt())
+                && java.util.Objects.equals(account.getClosedAt(), data.closedAt())
+                && account.isDeleted() == data.deleted()
+                && java.util.Objects.equals(account.getDeletedAt(), data.deletedAt());
     }
 
     @Transactional
