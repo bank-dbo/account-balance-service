@@ -28,6 +28,9 @@ public class ProjectionDltReplayService {
     private static final String UNRESOLVED = "UNRESOLVED";
     private static final String RESOLVED = "RESOLVED";
     private static final String ACTIVE = "ACTIVE";
+    private static final String HEALTHY = "HEALTHY";
+    private static final String DEGRADED = "DEGRADED";
+    private static final String DLT_HEALTH_REASON_PREFIX = "DLT:";
     private static final String BUILDING = "BUILDING";
     private static final String SNAPSHOT_REQUESTED = "SNAPSHOT_REQUESTED";
     private static final String SNAPSHOT_LOADING = "SNAPSHOT_LOADING";
@@ -157,6 +160,19 @@ public class ProjectionDltReplayService {
                 ? "Successfully replayed by an authorized operator"
                 : "Successfully replayed after audited payload repair " + repairId);
         ProjectionGenerationDltFailureEntity resolvedFailure = failureRepository.save(failure);
+        long remainingGenerationFailures =
+                failureRepository.countByIdGenerationIdAndStatus(generationId, UNRESOLVED);
+
+        if (ACTIVE.equals(generation.getStatus())
+                && remainingGenerationFailures == 0
+                && DEGRADED.equals(generation.getHealthStatus())
+                && generation.getHealthReason() != null
+                && generation.getHealthReason().startsWith(DLT_HEALTH_REASON_PREFIX)) {
+            generation.setHealthStatus(HEALTHY);
+            generation.setHealthReason(null);
+            generationRepository.save(generation);
+        }
+
         boolean noRemainingPartitionFailures =
                 failureRepository.countByIdGenerationIdAndIdTopicAndIdPartitionIdAndStatus(
                         generationId, topic, partition, UNRESOLVED) == 0;
