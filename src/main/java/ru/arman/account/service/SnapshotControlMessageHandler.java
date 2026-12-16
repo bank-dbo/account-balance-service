@@ -135,18 +135,15 @@ public class SnapshotControlMessageHandler {
 
         if ("SNAPSHOT_REQUESTED".equals(generation.getStatus())) {
             generation.setStatus("SNAPSHOT_LOADING");
-            generation.setSnapshotId(message.snapshotId().toString());
-            generation.setSnapshotExpiresAt(message.expiresAt());
-            generationRepository.save(generation);
-        } else if ("ACTIVE".equals(generation.getStatus())) {
-            // Initial projection remains ACTIVE while its first snapshot is loaded.
-            generation.setSnapshotId(message.snapshotId().toString());
-            generation.setSnapshotExpiresAt(message.expiresAt());
-            generationRepository.save(generation);
-        } else if (!"SNAPSHOT_LOADING".equals(generation.getStatus())) {
+        } else if (!"ACTIVE".equals(generation.getStatus())
+                && !"SNAPSHOT_LOADING".equals(generation.getStatus())) {
             throw new IllegalStateException("Cannot start snapshot for generation status "
                     + generation.getStatus());
         }
+        // Initial generation remains ACTIVE while its first projection is loaded.
+        generation.setSnapshotId(message.snapshotId().toString());
+        generation.setSnapshotExpiresAt(message.expiresAt());
+        generationRepository.save(generation);
     }
 
     private void handleCompleted(
@@ -167,6 +164,9 @@ public class SnapshotControlMessageHandler {
         if (message.totalAccounts() == null || message.totalAccounts() < 0
                 || message.partitionCount() == null || message.partitionCount() <= 0
                 || message.completedAt() == null || message.expiresAt() == null
+                || request.getStartedAt() == null || !message.completedAt().isAfter(request.getStartedAt())
+                || !message.expiresAt().isAfter(message.completedAt())
+                || (request.getExpiresAt() != null && !request.getExpiresAt().equals(message.expiresAt()))
                 || !CHECKSUM_ALGORITHM.equals(message.checksumAlgorithm())) {
             throw new IllegalArgumentException("SNAPSHOT_COMPLETED contains invalid manifest metadata");
         }
