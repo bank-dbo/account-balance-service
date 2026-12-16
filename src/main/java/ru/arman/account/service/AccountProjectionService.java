@@ -353,7 +353,7 @@ public class AccountProjectionService {
                 }
             }
 
-            if (event.restrictionsVersion() > account.getRestrictionsVersion()) {
+            if (newAccountProjection || event.restrictionsVersion() > account.getRestrictionsVersion()) {
                 replaceRestrictionsFromSnapshot(generationId, event.accountId(), event.restrictions());
                 account.setRestrictionsVersion(event.restrictionsVersion());
                 accountRepository.save(account);
