@@ -39,7 +39,7 @@ ABS must treat `requestId` as an idempotency key. Republishing the same request 
 
 The data topic contains one complete account-state record per account, including closed accounts and deletion tombstones required by the agreed scope. Account and balance state are sent together so the DBO can apply the two independent versions atomically.
 
-The record has `messageType=ACCOUNT_STATE_SNAPSHOT`, `schemaVersion=1`, `requestId`, `snapshotId`, a stable `eventId`, `sourceSystem=ABS`, `accountId`, `accountVersion`, `balanceVersion`, `account`, `balance`, and `occurredAt`. Monetary values are decimal strings with at most four fractional digits. The Kafka key must equal `accountId`.
+The record has `messageType=ACCOUNT_STATE_SNAPSHOT`, `schemaVersion=1`, `requestId`, `snapshotId`, a stable `eventId`, `sourceSystem=ABS`, `accountId`, `accountVersion`, `balanceVersion`, `account`, `balance`, and `occurredAt`. Monetary values are plain decimal strings (not JSON numbers or exponent notation), with at most four fractional digits and at most fifteen integer digits, matching PostgreSQL `NUMERIC(19,4)`. The Kafka key must equal `accountId`.
 
 The ABS snapshot and live stream must use the same per-account version domains. A snapshot record must represent a consistent account-and-balance state. Every change not represented by that record must eventually be emitted to the live stream with a higher corresponding version. A deleted account must be represented explicitly; absence from the snapshot is not a deletion signal.
 
