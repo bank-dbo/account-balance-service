@@ -27,17 +27,8 @@ databaseChangeLog:
                   name: snapshot_id
                   type: VARCHAR(128)
               - column:
-                  name: snapshot_token
-                  type: TEXT
-              - column:
                   name: snapshot_expires_at
                   type: TIMESTAMP WITH TIME ZONE
-              - column:
-                  name: snapshot_cursor
-                  type: TEXT
-              - column:
-                  name: kafka_topic
-                  type: VARCHAR(249)
               - column:
                   name: created_at
                   type: TIMESTAMP WITH TIME ZONE
