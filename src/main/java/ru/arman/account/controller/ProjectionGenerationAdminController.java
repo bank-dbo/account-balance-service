@@ -4,6 +4,7 @@ import java.time.Instant;
 import java.util.List;
 import java.util.UUID;
 import lombok.RequiredArgsConstructor;
+import org.springframework.security.core.Authentication;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
@@ -14,6 +15,7 @@ import ru.arman.account.entity.ProjectionGenerationDltFailureEntity;
 import ru.arman.account.entity.ProjectionGenerationEntity;
 import ru.arman.account.repository.ProjectionGenerationRepository;
 import ru.arman.account.service.ProjectionDltReplayService;
+import ru.arman.account.service.ProjectionDltRepairService;
 import ru.arman.account.service.ProjectionGenerationAbortService;
 import ru.arman.account.service.ProjectionGenerationActivationService;
 import ru.arman.account.service.ProjectionGenerationService;
@@ -28,6 +30,7 @@ public class ProjectionGenerationAdminController {
     private final ProjectionGenerationAbortService abortService;
     private final ProjectionGenerationRepository generationRepository;
     private final ProjectionDltReplayService dltReplayService;
+    private final ProjectionDltRepairService dltRepairService;
 
     @PostMapping
     public CreateGenerationResponse createGeneration() {
@@ -78,6 +81,24 @@ public class ProjectionGenerationAdminController {
                 failure.getId().getRecordOffset(),
                 failure.getStatus(),
                 failure.getResolvedAt()
+        );
+    }
+
+    @PostMapping("/{generationId}/dlt-failures/repair")
+    public ProjectionDltRepairService.RepairResult repairDltFailure(
+            @PathVariable UUID generationId,
+            @RequestBody DltRepairRequest request,
+            Authentication authentication
+    ) {
+        return dltRepairService.repairAndReplay(
+                generationId,
+                request.topic(),
+                request.partition(),
+                request.offset(),
+                request.replacementKey(),
+                request.replacementPayload(),
+                request.reason(),
+                authentication.getName()
         );
     }
 
