@@ -1,0 +1,54 @@
+# ABS point account-state lookup gRPC contract
+
+This is the DBO-side Protobuf contract. The ABS server is external to this repository and must implement the matching RPC.
+
+## RPC
+
+- Service: `dbo.account.v1.AccountStateLookupService`
+- Method: `GetAccountState`
+- Request: `account_id`, `customer_id` (UUID strings)
+- Response: one consistent point-in-time account state.
+
+The source schema is `src/main/proto/account_state_lookup.proto`.
+
+## Authorization and lookup semantics
+
+ABS must verify that the requested account belongs to the supplied customer. It must return gRPC `NOT_FOUND` both when the account does not exist and when it belongs to another customer; it must not disclose whether a foreign account exists.
+
+The RPC is read-only. It does not create holds, change account state, reserve money, or perform any financial operation.
+
+## Response requirements
+
+The response must include:
+
+- `source_system=ABS`;
+- the exact requested `account_id` and `customer_id`;
+- account number mask, account type, currency, status and optional lifecycle timestamps;
+- `account_version`, `balance_version`, and `restrictions_version`;
+- `occurred_at`, representing the point-in-time state timestamp;
+- for a non-deleted account, a complete balance snapshot and the complete active restrictions set;
+- for a deleted account, `deleted=true`, a non-null `deleted_at`, no balance message and an empty restrictions list.
+
+All three versions are non-negative and use the same independent version domains as the Kafka contracts. The response must represent a consistent state: ABS must not combine account metadata from one read point with balance or restrictions from an unrelated later/earlier read point. Versions and values must match the state that ABS publishes through Kafka.
+
+Monetary values are plain decimal strings, without exponent notation, with at most four fractional digits and at most fifteen integer digits, matching `NUMERIC(19,4)`. DBO does not derive `available_balance` or `blocked_amount`.
+
+Restriction IDs are UUID strings. Each restriction includes type, reason code, optional description, and start timestamp. The list is the complete set of currently active restrictions, not a delta.
+
+A deleted account is returned as a tombstone while ABS retains the account identity/version. The account ID is terminal and must never be reused.
+
+## Status codes
+
+- `NOT_FOUND`: account is unknown or not owned by the supplied customer.
+- `UNAVAILABLE` / `DEADLINE_EXCEEDED`: ABS lookup is temporarily unavailable; DBO maps these to HTTP 503.
+- Other unexpected gRPC failures are mapped by DBO to HTTP 502.
+
+## DBO persistence behavior
+
+DBO validates the response, checks the customer ID against the JWT claim, then upserts account, balance and restrictions into the active projection in one PostgreSQL transaction. Version checks are independent: older domains are ignored, same-version/different-payload responses are consistency conflicts, and higher versions replace the corresponding projection state.
+
+The write uses the same per-account PostgreSQL transaction advisory lock as the Kafka projection consumer. This prevents a point lookup and a live Kafka event for the same account from racing and overwriting a newer state.
+
+The lookup does not write processed-event records and does not advance Kafka offsets, snapshot offsets, partition progress, or catch-up watermarks. The next full Kafka snapshot remains responsible for rebuilding every account in a new projection generation.
+
+The account list endpoint is projection-only; it does not fan out gRPC requests.
