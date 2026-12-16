@@ -371,6 +371,12 @@ databaseChangeLog:
                   constraints:
                     nullable: false
               - column:
+                  name: restrictions_version
+                  type: BIGINT
+                  defaultValueNumeric: 0
+                  constraints:
+                    nullable: false
+              - column:
                   name: abs_updated_at
                   type: TIMESTAMP WITH TIME ZONE
                   constraints:
@@ -391,6 +397,63 @@ databaseChangeLog:
             tableName: accounts
             columnNames: generation_id, account_id
             constraintName: pk_accounts
+        - createTable:
+            tableName: account_restrictions
+            columns:
+              - column:
+                  name: generation_id
+                  type: UUID
+                  constraints:
+                    nullable: false
+              - column:
+                  name: account_id
+                  type: UUID
+                  constraints:
+                    nullable: false
+              - column:
+                  name: restriction_id
+                  type: UUID
+                  constraints:
+                    nullable: false
+              - column:
+                  name: restriction_type
+                  type: VARCHAR(50)
+                  constraints:
+                    nullable: false
+              - column:
+                  name: reason_code
+                  type: VARCHAR(100)
+                  constraints:
+                    nullable: false
+              - column:
+                  name: description
+                  type: TEXT
+              - column:
+                  name: started_at
+                  type: TIMESTAMP WITH TIME ZONE
+                  constraints:
+                    nullable: false
+        - addPrimaryKey:
+            tableName: account_restrictions
+            columnNames: generation_id, account_id, restriction_id
+            constraintName: pk_account_restrictions
+        - addForeignKeyConstraint:
+            baseTableName: account_restrictions
+            baseColumnNames: generation_id, account_id
+            referencedTableName: accounts
+            referencedColumnNames: generation_id, account_id
+            constraintName: fk_account_restrictions_account
+            onDelete: CASCADE
+        - createIndex:
+            tableName: account_restrictions
+            indexName: idx_account_restrictions_account
+            columns:
+              - column:
+                  name: generation_id
+              - column:
+                  name: account_id
+        - sql:
+            sql: ALTER TABLE accounts ADD CONSTRAINT chk_accounts_restrictions_version_nonnegative CHECK (restrictions_version >= 0)
         - addForeignKeyConstraint:
             baseTableName: accounts
             baseColumnNames: generation_id
