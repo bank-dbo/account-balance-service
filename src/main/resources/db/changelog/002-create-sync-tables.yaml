@@ -38,4 +38,3 @@ databaseChangeLog:
             referencedTableName: projection_generation
             referencedColumnNames: generation_id
             constraintName: fk_processed_events_generation
-            sql: ALTER TABLE account_sync_state ADD CONSTRAINT chk_sync_offset_nonnegative CHECK (last_processed_offset IS NULL OR last_processed_offset >= 0)
