@@ -22,7 +22,7 @@ import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.kafka.core.ConsumerFactory;
 import org.springframework.kafka.listener.ConcurrentMessageListenerContainer;
 import org.springframework.kafka.listener.ContainerProperties;
-import org.springframework.kafka.listener.DefaultErrorHandler;
+import ru.arman.account.config.ProjectionDltErrorHandlerFactory;
 import org.springframework.kafka.listener.MessageListener;
 import org.springframework.stereotype.Component;
 
@@ -30,7 +30,7 @@ import org.springframework.stereotype.Component;
 @Component
 public class ProjectionGenerationKafkaContainerManager {
     private final ConsumerFactory<Object, Object> consumerFactory;
-    private final DefaultErrorHandler errorHandler;
+    private final ProjectionDltErrorHandlerFactory dltErrorHandlerFactory;
     private final AccountProjectionEventConsumer eventConsumer;
     private final ProjectionGenerationPartitionProgressRepository progressRepository;
     private final String topic;
@@ -44,7 +44,7 @@ public class ProjectionGenerationKafkaContainerManager {
 
     public ProjectionGenerationKafkaContainerManager(
             ConsumerFactory<Object, Object> consumerFactory,
-            @Qualifier("kafkaErrorHandler") DefaultErrorHandler errorHandler,
+            ProjectionDltErrorHandlerFactory dltErrorHandlerFactory,
             AccountProjectionEventConsumer eventConsumer,
             ProjectionGenerationPartitionProgressRepository progressRepository,
             @Value("${app.kafka.topics.account-state-updates:account-state-updates}") String topic,
@@ -52,7 +52,7 @@ public class ProjectionGenerationKafkaContainerManager {
             @Value("${app.kafka.consumer.stop-timeout:30s}") Duration stopTimeout
     ) {
         this.consumerFactory = consumerFactory;
-        this.errorHandler = errorHandler;
+        this.dltErrorHandlerFactory = dltErrorHandlerFactory;
         this.eventConsumer = eventConsumer;
         this.progressRepository = progressRepository;
         this.topic = topic;
@@ -136,7 +136,7 @@ public class ProjectionGenerationKafkaContainerManager {
             ConcurrentMessageListenerContainer<Object, Object> container =
                     new ConcurrentMessageListenerContainer<>(consumerFactory, properties);
             container.setConcurrency(1);
-            container.setCommonErrorHandler(errorHandler);
+            container.setCommonErrorHandler(dltErrorHandlerFactory.create(generationId));
             container.setBeanName("projection-generation-" + generationId);
             container.start();
             try {
