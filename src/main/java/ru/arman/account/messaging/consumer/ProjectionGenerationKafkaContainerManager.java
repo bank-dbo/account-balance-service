@@ -83,7 +83,6 @@ public class ProjectionGenerationKafkaContainerManager {
             }
             if (existing != null) {
                 stopContainerAndWait(id, existing);
-                containers.remove(id, existing);
                 buildingRoles.remove(id);
             }
 
