@@ -325,33 +325,89 @@ public class AccountProjectionService {
 
         if (account.isDeleted()) {
             balanceRepository.deleteByGenerationIdAndAccountId(generationId, event.accountId());
-        } else if (event.balance() != null) {
-            AccountBalanceEntity balance = balanceRepository.findByGenerationIdAndAccountId(
-                            generationId, event.accountId())
-                    .orElseGet(AccountBalanceEntity::new);
-            BigDecimal current = new BigDecimal(event.balance().currentBalance());
-            BigDecimal available = new BigDecimal(event.balance().availableBalance());
-            BigDecimal blocked = new BigDecimal(event.balance().blockedAmount());
+            restrictionsRepository.deleteAllByGenerationIdAndAccountId(generationId, event.accountId());
+        } else {
+            if (event.balance() != null) {
+                AccountBalanceEntity balance = balanceRepository.findByGenerationIdAndAccountId(
+                                generationId, event.accountId())
+                        .orElseGet(AccountBalanceEntity::new);
+                BigDecimal current = new BigDecimal(event.balance().currentBalance());
+                BigDecimal available = new BigDecimal(event.balance().availableBalance());
+                BigDecimal blocked = new BigDecimal(event.balance().blockedAmount());
 
-            if (balance.getAccountId() == null || event.balanceVersion() > balance.getBalanceVersion()) {
-                balance.setGenerationId(generationId);
-                balance.setAccountId(event.accountId());
-                balance.setCurrentBalance(current);
-                balance.setAvailableBalance(available);
-                balance.setBlockedAmount(blocked);
-                balance.setBalanceVersion(event.balanceVersion());
-                balance.setAbsUpdatedAt(event.occurredAt());
-                balanceRepository.save(balance);
-            } else if (event.balanceVersion() == balance.getBalanceVersion()
-                    && (balance.getCurrentBalance().compareTo(current) != 0
-                    || balance.getAvailableBalance().compareTo(available) != 0
-                    || balance.getBlockedAmount().compareTo(blocked) != 0)) {
-                throw new IllegalStateException("Conflicting balance payload for the same balanceVersion");
+                if (balance.getAccountId() == null || event.balanceVersion() > balance.getBalanceVersion()) {
+                    balance.setGenerationId(generationId);
+                    balance.setAccountId(event.accountId());
+                    balance.setCurrentBalance(current);
+                    balance.setAvailableBalance(available);
+                    balance.setBlockedAmount(blocked);
+                    balance.setBalanceVersion(event.balanceVersion());
+                    balance.setAbsUpdatedAt(event.occurredAt());
+                    balanceRepository.save(balance);
+                } else if (event.balanceVersion() == balance.getBalanceVersion()
+                        && (balance.getCurrentBalance().compareTo(current) != 0
+                        || balance.getAvailableBalance().compareTo(available) != 0
+                        || balance.getBlockedAmount().compareTo(blocked) != 0)) {
+                    throw new IllegalStateException("Conflicting balance payload for the same balanceVersion");
+                }
+            }
+
+            if (event.restrictionsVersion() > account.getRestrictionsVersion()) {
+                replaceRestrictionsFromSnapshot(generationId, event.accountId(), event.restrictions());
+                account.setRestrictionsVersion(event.restrictionsVersion());
+                accountRepository.save(account);
+            } else if (event.restrictionsVersion() == account.getRestrictionsVersion()
+                    && !sameSnapshotRestrictions(
+                            restrictionsRepository.findAllByGenerationIdAndAccountId(generationId, event.accountId()),
+                            event.restrictions())) {
+                throw new IllegalStateException(
+                        "Conflicting restrictions payload for the same restrictionsVersion");
             }
         }
 
         markProcessed(event.eventId(), generationId);
         advanceProgress(generationId, position);
+    }
+
+    private void replaceRestrictionsFromSnapshot(
+            UUID generationId,
+            UUID accountId,
+            java.util.List<AccountStateSnapshotEvent.RestrictionData> restrictions
+    ) {
+        restrictionsRepository.deleteAllByGenerationIdAndAccountId(generationId, accountId);
+        for (var data : restrictions) {
+            AccountRestrictionsEntity restriction = new AccountRestrictionsEntity();
+            restriction.setGenerationId(generationId);
+            restriction.setAccountId(accountId);
+            restriction.setRestrictionId(data.restrictionId());
+            restriction.setRestrictionType(data.restrictionType());
+            restriction.setReasonCode(data.reasonCode());
+            restriction.setDescription(data.description());
+            restriction.setStartedAt(data.startedAt());
+            restrictionsRepository.save(restriction);
+        }
+    }
+
+    private boolean sameSnapshotRestrictions(
+            java.util.List<AccountRestrictionsEntity> current,
+            java.util.List<AccountStateSnapshotEvent.RestrictionData> incoming
+    ) {
+        if (current.size() != incoming.size()) {
+            return false;
+        }
+        var currentById = current.stream().collect(java.util.stream.Collectors.toMap(
+                AccountRestrictionsEntity::getRestrictionId, restriction -> restriction));
+        for (var data : incoming) {
+            AccountRestrictionsEntity stored = currentById.get(data.restrictionId());
+            if (stored == null
+                    || !java.util.Objects.equals(stored.getRestrictionType(), data.restrictionType())
+                    || !java.util.Objects.equals(stored.getReasonCode(), data.reasonCode())
+                    || !java.util.Objects.equals(stored.getDescription(), data.description())
+                    || !java.util.Objects.equals(stored.getStartedAt(), data.startedAt())) {
+                return false;
+            }
+        }
+        return true;
     }
 
     private void rejectAccountResurrection(AccountEntity current, long incomingVersion, boolean incomingDeleted) {
@@ -363,9 +419,9 @@ public class AccountProjectionService {
 
     private void validateAccountStateSnapshot(AccountStateSnapshotEvent event) {
         if (event == null || !"ACCOUNT_STATE_SNAPSHOT".equals(event.messageType())
-                || event.schemaVersion() != 1 || event.requestId() == null || event.snapshotId() == null
+                || event.schemaVersion() != 2 || event.requestId() == null || event.snapshotId() == null
                 || event.eventId() == null || event.accountId() == null || !"ABS".equals(event.sourceSystem())
-                || event.accountVersion() < 0 || event.balanceVersion() < 0 || event.occurredAt() == null
+                || event.accountVersion() < 0 || event.balanceVersion() < 0 || event.restrictionsVersion() < 0\n                || event.restrictions() == null || event.occurredAt() == null
                 || event.account() == null || event.account().customerId() == null
                 || isBlank(event.account().accountNumberMasked())
                 || event.account().accountNumberMasked().length() > 32
@@ -377,6 +433,17 @@ public class AccountProjectionService {
                 || (event.account().deleted() && event.balance() != null)
                 || (!event.account().deleted() && event.balance() == null)) {
             throw new IllegalArgumentException("Invalid ABS account state snapshot");
+        }
+
+        java.util.Set<UUID> restrictionIds = new java.util.HashSet<>();
+        for (var restriction : event.restrictions()) {
+            if (restriction == null || restriction.restrictionId() == null
+                    || !restrictionIds.add(restriction.restrictionId())
+                    || isBlank(restriction.restrictionType()) || restriction.restrictionType().length() > 50
+                    || isBlank(restriction.reasonCode()) || restriction.reasonCode().length() > 100
+                    || restriction.startedAt() == null) {
+                throw new IllegalArgumentException("Invalid restriction in account state snapshot");
+            }
         }
 
         if (event.balance() != null) {
