@@ -117,6 +117,11 @@ public class SnapshotControlMessageHandler {
             throw new IllegalStateException("Snapshot ID changed for request " + request.getRequestId());
         }
         if ("STARTED".equals(request.getStatus()) || "COMPLETED".equals(request.getStatus())) {
+            if (!java.util.Objects.equals(request.getStartedAt(), message.startedAt())
+                    || !java.util.Objects.equals(request.getExpiresAt(), message.expiresAt())) {
+                throw new IllegalStateException("SNAPSHOT_STARTED metadata changed for request "
+                        + request.getRequestId());
+            }
             return;
         }
         if (!"PUBLISHED".equals(request.getStatus()) && !"PENDING".equals(request.getStatus())) {
@@ -201,10 +206,7 @@ public class SnapshotControlMessageHandler {
 
         ProjectionSnapshotManifestEntity existing = manifestRepository.findById(request.getRequestId()).orElse(null);
         if (existing != null) {
-            if (!existing.getSnapshotId().equals(message.snapshotId())) {
-                throw new IllegalStateException("A different manifest already exists for request "
-                        + request.getRequestId());
-            }
+            assertDuplicateManifestMatches(request, message, existing, starts);
             for (SnapshotControlMessage.PartitionManifest item : message.partitions()) {
                 validationService.validatePartition(request.getGenerationId(), request.getRequestId(), item.partition());
             }
@@ -253,6 +255,39 @@ public class SnapshotControlMessageHandler {
         // The data consumer validates offsets, counts and checksums before advancing lifecycle.
     }
 
+    private void assertDuplicateManifestMatches(
+            ProjectionSnapshotRequestEntity request,
+            SnapshotControlMessage message,
+            ProjectionSnapshotManifestEntity existing,
+            Map<Integer, Long> starts
+    ) {
+        if (!java.util.Objects.equals(existing.getSnapshotId(), message.snapshotId())
+                || !java.util.Objects.equals(existing.getDataTopic(), message.dataTopic())
+                || !java.util.Objects.equals(existing.getTotalAccounts(), message.totalAccounts())
+                || !java.util.Objects.equals(existing.getPartitionCount(), message.partitionCount())
+                || !java.util.Objects.equals(existing.getChecksumAlgorithm(), message.checksumAlgorithm())
+                || !java.util.Objects.equals(existing.getCompletedAt(), message.completedAt())
+                || !java.util.Objects.equals(existing.getExpiresAt(), message.expiresAt())) {
+            throw new IllegalStateException("Repeated SNAPSHOT_COMPLETED changed manifest metadata for request "
+                    + request.getRequestId());
+        }
+
+        for (SnapshotControlMessage.PartitionManifest item : message.partitions()) {
+            var stored = partitionRepository.findById(
+                            new ProjectionSnapshotPartitionId(request.getRequestId(), item.partition()))
+                    .orElseThrow(() -> new IllegalStateException(
+                            "Stored snapshot partition is missing for request " + request.getRequestId()));
+            if (!java.util.Objects.equals(stored.getStartOffset(), starts.get(item.partition()))
+                    || !java.util.Objects.equals(stored.getEndOffsetExclusive(), item.endOffsetExclusive())
+                    || !java.util.Objects.equals(stored.getExpectedRecordCount(), item.recordCount())
+                    || stored.getExpectedChecksum() == null
+                    || !stored.getExpectedChecksum().equalsIgnoreCase(item.checksum())) {
+                throw new IllegalStateException("Repeated SNAPSHOT_COMPLETED changed partition manifest for "
+                        + request.getRequestId() + ", partition " + item.partition());
+            }
+        }
+    }
+
     private void handleFailed(
             ProjectionSnapshotRequestEntity request,
             SnapshotControlMessage message
@@ -279,6 +314,11 @@ public class SnapshotControlMessageHandler {
         ProjectionGenerationEntity generation = generationRepository.findById(request.getGenerationId())
                 .orElseThrow(() -> new IllegalStateException("Projection generation does not exist"));
         if ("ACTIVE".equals(generation.getStatus())) {
+            if (!"DEGRADED".equals(generation.getHealthStatus())
+                    || generation.getHealthReason() == null
+                    || generation.getHealthReason().startsWith("SNAPSHOT:")) {
+                generation.setHealthReason("SNAPSHOT: " + reason);
+            }
             generation.setHealthStatus("DEGRADED");
             generation.setLastError(reason);
             generationRepository.save(generation);
