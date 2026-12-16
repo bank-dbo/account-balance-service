@@ -67,6 +67,9 @@ public class SnapshotControlMessageHandler {
                 requestRepository.findById(message.requestId()).orElse(null);
         if (request != null && generationId.equals(request.getGenerationId())
                 && !"FAILED".equals(request.getStatus()) && !"EXPIRED".equals(request.getStatus())) {
+            ProjectionGenerationEntity generation = generationRepository.findById(generationId)
+                    .orElseThrow(() -> new IllegalStateException("Projection generation does not exist"));
+            SnapshotGenerationPolicy.assertAllowed(generation, request);
             validateEnvelope(message, request, record);
             switch (message.messageType()) {
                 case "SNAPSHOT_STARTED" -> handleStarted(request, message);
