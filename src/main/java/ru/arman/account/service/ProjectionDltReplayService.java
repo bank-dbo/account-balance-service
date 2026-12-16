@@ -14,10 +14,12 @@ import org.springframework.transaction.support.TransactionSynchronization;
 import org.springframework.transaction.support.TransactionSynchronizationManager;
 import ru.arman.account.entity.ProjectionGenerationDltFailureEntity;
 import ru.arman.account.entity.ProjectionGenerationDltFailureEntity.DltFailureId;
+import ru.arman.account.entity.ProjectionGenerationDltRepairEntity;
 import ru.arman.account.entity.ProjectionGenerationEntity;
 import ru.arman.account.messaging.consumer.AccountProjectionEventConsumer;
 import ru.arman.account.messaging.consumer.ProjectionGenerationKafkaContainerManager;
 import ru.arman.account.repository.ProjectionGenerationDltFailureRepository;
+import ru.arman.account.repository.ProjectionGenerationDltRepairRepository;
 import ru.arman.account.repository.ProjectionGenerationRepository;
 
 @Service
@@ -34,6 +36,7 @@ public class ProjectionDltReplayService {
     private static final String READY_TO_ACTIVATE = "READY_TO_ACTIVATE";
 
     private final ProjectionGenerationDltFailureRepository failureRepository;
+    private final ProjectionGenerationDltRepairRepository repairRepository;
     private final ProjectionGenerationRepository generationRepository;
     private final AccountProjectionEventConsumer eventConsumer;
     private final ProjectionGenerationKafkaContainerManager containerManager;
@@ -46,10 +49,48 @@ public class ProjectionDltReplayService {
 
     @Transactional
     public ProjectionGenerationDltFailureEntity replay(
+            UUID generationId, String topic, int partition, long offset
+    ) {
+        return replayInternal(generationId, topic, partition, offset, null, null, null);
+    }
+
+    @Transactional
+    public ProjectionGenerationDltFailureEntity replayRepaired(
             UUID generationId,
             String topic,
             int partition,
-            long offset
+            long offset,
+            UUID repairId
+    ) {
+        ProjectionGenerationDltRepairEntity repair = repairRepository.findByRepairIdAndGenerationId(
+                        repairId, generationId)
+                .orElseThrow(() -> new IllegalArgumentException("DLT repair audit record not found: " + repairId));
+        if (!"SUBMITTED".equals(repair.getStatus())
+                || !topic.equals(repair.getTopic())
+                || partition != repair.getPartitionId()
+                || offset != repair.getRecordOffset()) {
+            throw new IllegalStateException("DLT repair audit record does not match the requested failure");
+        }
+
+        ProjectionGenerationDltFailureEntity result = replayInternal(
+                generationId, topic, partition, offset,
+                repair.getReplacementRecordKey(), repair.getReplacementRecordPayload(), repairId);
+
+        repair.setStatus("APPLIED");
+        repair.setCompletedAt(Instant.now());
+        repair.setFailureMessage(null);
+        repairRepository.save(repair);
+        return result;
+    }
+
+    private ProjectionGenerationDltFailureEntity replayInternal(
+            UUID generationId,
+            String topic,
+            int partition,
+            long offset,
+            String replacementKey,
+            String replacementPayload,
+            UUID repairId
     ) {
         if (generationId == null || topic == null || topic.isBlank() || partition < 0 || offset < 0) {
             throw new IllegalArgumentException("Generation and original Kafka record position are required");
@@ -80,47 +121,36 @@ public class ProjectionDltReplayService {
                     "DLT replay is not allowed for generation status " + generation.getStatus());
         };
 
-        String payload = failure.getRecordPayload();
+        String payload = replacementPayload == null ? failure.getRecordPayload() : replacementPayload;
+        String key = replacementPayload == null ? failure.getRecordKey() : replacementKey;
         if (payload == null || payload.startsWith("base64:")) {
-            throw new IllegalStateException(
-                    "Original DLT payload is not available as JSON; manual audited repair is required");
+            throw new IllegalStateException("A valid replacement JSON payload is required for this DLT record");
         }
 
         JsonNode value;
         try {
             value = objectMapper.readTree(payload);
         } catch (JsonProcessingException exception) {
-            throw new IllegalStateException("Stored DLT payload is not valid JSON; manual audited repair is required",
-                    exception);
+            throw new IllegalStateException("DLT payload is not valid JSON", exception);
         }
         if (value == null || !value.isObject()) {
-            throw new IllegalStateException("Stored DLT payload is not a JSON object; manual audited repair is required");
+            throw new IllegalStateException("DLT payload must be a JSON object");
         }
-
-        String key = failure.getRecordKey();
         if (key != null && key.startsWith("base64:")) {
-            throw new IllegalStateException(
-                    "Original DLT key is binary; this event requires an explicit audited repair");
+            throw new IllegalStateException("A valid replacement string key is required for this DLT record");
         }
 
         ConsumerRecord<String, JsonNode> originalRecord = new ConsumerRecord<>(
-                topic,
-                partition,
-                offset,
-                key,
-                value
-        );
-
-        // The projection update, processed-event ledger, partition progress and DLT resolution
-        // participate in the same database transaction.
+                topic, partition, offset, key, value);
         eventConsumer.consume(generationId, building, originalRecord);
 
         failure.setStatus(RESOLVED);
         failure.setResolvedAt(Instant.now());
-        failure.setResolutionNote("Successfully replayed by an authorized operator");
+        failure.setResolutionNote(repairId == null
+                ? "Successfully replayed by an authorized operator"
+                : "Successfully replayed after audited payload repair " + repairId);
         ProjectionGenerationDltFailureEntity resolvedFailure = failureRepository.save(failure);
 
-        // Do not release the consumer's checkpoint guard until the database transaction commits.
         TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
             @Override
             public void afterCommit() {
