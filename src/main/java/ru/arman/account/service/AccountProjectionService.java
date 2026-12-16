@@ -1,7 +1,7 @@
 package ru.arman.account.service;
 
-import jakarta.persistence.EntityManager;
 import java.math.BigDecimal;
+import org.springframework.jdbc.core.JdbcTemplate;
 import java.util.UUID;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
@@ -32,7 +32,7 @@ public class AccountProjectionService {
     private static final String CONSUMER_NAME = "account-projection";
     private static final String CONTROL_KEY = "ACCOUNT_STATE";
 
-    private final EntityManager entityManager;
+    private final JdbcTemplate jdbcTemplate;
     private final AccountRepository accountRepository;
     private final AccountBalanceRepository balanceRepository;
     private final AccountRestrictionsRepository restrictionsRepository;
@@ -499,10 +499,14 @@ public class AccountProjectionService {
 
     private void lockAccount(UUID generationId, UUID accountId) {
         String lockKey = generationId + ":" + accountId;
-        entityManager.createNativeQuery(
-                        "select pg_advisory_xact_lock(hashtextextended(:lockKey, 0))")
-                .setParameter("lockKey", lockKey)
-                .getSingleResult();
+        jdbcTemplate.execute((org.springframework.jdbc.core.ConnectionCallback<Void>) connection -> {
+            try (var statement = connection.prepareStatement(
+                    "select pg_advisory_xact_lock(hashtextextended(?, 0))")) {
+                statement.setString(1, lockKey);
+                statement.execute();
+            }
+            return null;
+        });
     }
 
     private UUID activeGenerationId() {
