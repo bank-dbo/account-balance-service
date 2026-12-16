@@ -88,6 +88,10 @@ public class SnapshotDataMessageHandler {
 
         projectionService.applyAccountStateSnapshot(
                 event, generationId, record.topic(), record.partition(), record.offset());
+        // Keep the managed progress entity in sync with the native monotonic update performed
+        // by AccountProjectionService so validation in this transaction sees the new watermark.
+        progress.setNextOffsetToProcess(Math.max(
+                progress.getNextOffsetToProcess(), Math.addExact(record.offset(), 1L)));
 
         String previousChecksum = snapshotPartition.getActualChecksum();
         if (previousChecksum == null) {
