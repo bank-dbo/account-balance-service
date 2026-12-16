@@ -194,6 +194,15 @@ public class ProjectionGenerationKafkaContainerManager {
         containers.keySet().forEach(this::stop);
     }
 
+    public void markPartitionRecovered(UUID generationId, String topic, int partition) {
+        ProjectionGenerationPartitionProgressId id =
+                new ProjectionGenerationPartitionProgressId(generationId, topic, partition);
+        AtomicBoolean blocked = checkpointBlocked.get(id);
+        if (blocked != null) {
+            blocked.set(false);
+        }
+    }
+
     public boolean isSafeToCheckpoint(UUID generationId, TopicPartition partition) {
         ProjectionGenerationPartitionProgressId id = new ProjectionGenerationPartitionProgressId(
                 generationId, partition.topic(), partition.partition());
