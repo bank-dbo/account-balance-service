@@ -38,8 +38,10 @@ public class ProjectionCatchUpService {
             var descriptions = adminClient.describeTopics(List.of(liveUpdatesTopic))
                     .all().get(15, TimeUnit.SECONDS);
             var description = descriptions.get(liveUpdatesTopic);
-            if (description == null) {
-                throw new IllegalStateException("Live Kafka topic does not exist: " + liveUpdatesTopic);
+            if (description == null || description.partitions().isEmpty()) {
+                throw new ProjectionHistoryExpiredException("Live Kafka topic is missing or has no partitions: "
+                        + liveUpdatesTopic + ". The building generation cannot be trusted; "
+                        + "a fresh full snapshot is required.");
             }
 
             String actualTopicId = description.topicId().toString();
@@ -50,9 +52,10 @@ public class ProjectionCatchUpService {
                     .map(progress -> progress.getId().getPartitionId())
                     .collect(Collectors.toSet());
             if (!actualPartitions.equals(persistedPartitions)) {
-                throw new IllegalStateException("Persisted projection partitions do not match Kafka topic "
+                throw new ProjectionHistoryExpiredException("Persisted projection partitions do not match Kafka topic "
                         + liveUpdatesTopic + " (persisted=" + persistedPartitions
-                        + ", actual=" + actualPartitions + "). A controlled projection rebuild is required.");
+                        + ", actual=" + actualPartitions + "). The building generation is invalid "
+                        + "and must be discarded; start a fresh full snapshot after the topic topology is stable.");
             }
 
             Map<TopicPartition, OffsetSpec> beginningRequests = new HashMap<>();
@@ -92,9 +95,10 @@ public class ProjectionCatchUpService {
                             + ", beginning=" + beginningOffset + "). A fresh snapshot is required.");
                 }
                 if (nextOffset > endOffset) {
-                    throw new IllegalStateException("Persisted projection offset is beyond Kafka end offset for "
+                    throw new ProjectionHistoryExpiredException("Persisted projection offset is beyond Kafka end offset for "
                             + liveUpdatesTopic + ":" + partitionId
-                            + " (next=" + nextOffset + ", end=" + endOffset + ")");
+                            + " (next=" + nextOffset + ", end=" + endOffset
+                            + "). The building generation is invalid and requires a fresh full snapshot.");
                 }
                 lagByPartition.put(partitionId, endOffset - nextOffset);
             }
