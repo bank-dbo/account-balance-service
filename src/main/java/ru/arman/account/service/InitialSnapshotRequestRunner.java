@@ -2,9 +2,12 @@ package ru.arman.account.service;
 
 import java.util.UUID;
 import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
 import org.springframework.boot.ApplicationArguments;
 import org.springframework.boot.ApplicationRunner;
 import org.springframework.stereotype.Component;
+import org.springframework.scheduling.annotation.Scheduled;
+import ru.arman.account.health.KafkaAvailabilityHealthIndicator;
 import ru.arman.account.messaging.consumer.ProjectionGenerationKafkaContainerManager;
 import ru.arman.account.messaging.consumer.SnapshotControlKafkaContainerManager;
 import ru.arman.account.messaging.consumer.SnapshotDataKafkaContainerManager;
@@ -30,9 +33,34 @@ public class InitialSnapshotRequestRunner implements ApplicationRunner {
     private final ProjectionGenerationKafkaContainerManager liveContainerManager;
     private final SnapshotControlKafkaContainerManager controlContainerManager;
     private final SnapshotDataKafkaContainerManager dataContainerManager;
+    private final KafkaAvailabilityHealthIndicator kafkaAvailabilityHealthIndicator;
 
     @Override
     public void run(ApplicationArguments args) {
+        initializeWhenKafkaAvailable("application startup");
+    }
+
+    @Scheduled(
+            initialDelayString = "${app.kafka.startup-recovery-initial-delay:10000}",
+            fixedDelayString = "${app.kafka.startup-recovery-interval:10000}"
+    )
+    public void recoverAfterKafkaOutage() {
+        initializeWhenKafkaAvailable("scheduled recovery");
+    }
+
+    private void initializeWhenKafkaAvailable(String trigger) {
+        if (!kafkaAvailabilityHealthIndicator.isAvailable()) {
+            log.warn("Skipping Kafka consumer initialization during {}; broker is unavailable", trigger);
+            return;
+        }
+        try {
+            initialize();
+        } catch (RuntimeException exception) {
+            log.warn("Kafka consumer initialization failed during {}; retry will follow", trigger, exception);
+        }
+    }
+
+    private void initialize() {
         var control = controlRepository.findById(CONTROL_KEY)
                 .orElseThrow(() -> new IllegalStateException("Projection control row is missing"));
         UUID activeGenerationId = control.getActiveGenerationId();
