@@ -116,6 +116,21 @@ Restrictions are published as full-set events using `eventType=ACCOUNT_RESTRICTI
 The `restrictions` array is the complete set of currently active restrictions, not a delta. Adding or changing one restriction requires publishing the entire resulting set with a higher `restrictionsVersion`. Removing one restriction requires publishing the remaining set; removing all restrictions requires `restrictions=[]`. A missing or null array is invalid and must not be interpreted as an empty set. Each restriction has a stable `restrictionId`; `description` is optional. The restrictions version is independent of account and balance versions. A lower version is stale and ignored; the same version with an identical set is an idempotent duplicate; the same version with a different set is a consistency conflict handled through retry/DLT. The event's Kafka key must equal `accountId`. ABS must not publish a non-empty restrictions set for a deleted account.
 
 
+### First-event ordering and missing-account handling
+
+ABS is responsible for publishing the initial account state before dependent state events for a newly appearing account. The required order is:
+
+1. `ACCOUNT_SNAPSHOT`
+2. Any initial `BALANCE_SNAPSHOT`
+3. Any initial `ACCOUNT_RESTRICTIONS_SNAPSHOT`
+
+All records for the same account must use the exact `accountId` as their Kafka key. Kafka then preserves the order in which ABS appends those records to the same partition. The independent version counters protect against stale or duplicate state; they do not replace this initial dependency ordering.
+
+DBO is a consumer and detector of source-contract violations; it does not control ABS publication. In particular, DBO does not reorder or defer balance/restrictions events, create a pending-event buffer, or call the ABS gRPC point-lookup API to resolve a missing account while consuming a Kafka record. If a `BALANCE_SNAPSHOT` or `ACCOUNT_RESTRICTIONS_SNAPSHOT` is processed while the account is absent from the projection, processing fails and follows the configured retry/DLT policy. After retries are exhausted, the original record is quarantined in DLT and its source-partition checkpoint remains blocked at that offset until an operator resolves the incident through the documented replay/repair workflow.
+
+A DLT incident in this situation indicates that the expected account-before-dependent-event publication order was not observed by DBO. The source-side cause must be addressed before replay/repair; replaying the dependent event while its account is still absent will fail again. DBO can detect, quarantine and expose the violation, but cannot guarantee the order in which ABS publishes events.
+
+
 DBO applies a balance event only when its `balanceVersion` is greater than the version stored in the projection. A lower version is stale and must not overwrite newer data. An event with the same version and identical monetary values is treated as an idempotent duplicate; the same version with different monetary values is a consistency conflict and is sent through the configured retry/DLT error handling. The same rules apply to account metadata using `accountVersion`.
 
 Consequently, if an unblock event with `balanceVersion=11` is applied before a delayed block event with `balanceVersion=10`, the delayed event cannot restore the old blocked balance. Kafka partition ordering by `accountId` is useful, but version checks remain mandatory because retries, replays, and recovery can cause old records to be encountered again.
