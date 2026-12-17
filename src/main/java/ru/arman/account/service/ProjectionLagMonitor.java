@@ -233,6 +233,13 @@ public class ProjectionLagMonitor {
                     continue;
                 }
 
+                // Spring Kafka pauses/retries a failed record according to the error
+                // handler's backoff policy. That intentional retry interval is not a
+                // consumer stall; DLT/health handling owns its eventual outcome.
+                if (runtime.retrying()) {
+                    continue;
+                }
+
                 if (runtime.processingStartedAt() != null) {
                     // A slow but active handler is not a stalled consumer until its
                     // independent maximum processing duration has elapsed.
