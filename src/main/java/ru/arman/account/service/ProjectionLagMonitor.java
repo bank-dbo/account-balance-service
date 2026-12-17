@@ -3,6 +3,7 @@ package ru.arman.account.service;
 import io.micrometer.core.instrument.Gauge;
 import io.micrometer.core.instrument.MeterRegistry;
 import jakarta.annotation.PostConstruct;
+import java.time.Duration;
 import java.time.Instant;
 import java.util.HashMap;
 import java.util.HashSet;
@@ -22,6 +23,8 @@ import org.apache.kafka.common.TopicPartition;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Component;
+import org.springframework.http.HttpStatus;
+import org.springframework.web.server.ResponseStatusException;
 import ru.arman.account.entity.ProjectionControlEntity;
 import ru.arman.account.repository.ProjectionControlRepository;
 import ru.arman.account.repository.ProjectionGenerationPartitionProgressRepository;
@@ -57,13 +60,17 @@ public class ProjectionLagMonitor {
     private long maxAllowedLag;
 
     @Value("${app.kafka.lag.admin-timeout:10s}")
-    private java.time.Duration adminTimeout;
+    private Duration adminTimeout;
+
+    @Value("${app.kafka.lag.measurement-max-age:30s}")
+    private Duration measurementMaxAge;
 
     @PostConstruct
     public void registerMetrics() {
         if (maxAllowedLag < 1 || adminTimeout == null || adminTimeout.isNegative()
-                || adminTimeout.isZero()) {
-            throw new IllegalArgumentException("Kafka lag threshold and AdminClient timeout must be positive");
+                || adminTimeout.isZero() || measurementMaxAge == null
+                || measurementMaxAge.isNegative() || measurementMaxAge.isZero()) {
+            throw new IllegalArgumentException("Kafka lag threshold and monitor timeouts must be positive");
         }
         lagThreshold.set(maxAllowedLag);
         Gauge.builder(TOTAL_LAG_METRIC, totalLag, AtomicLong::doubleValue)
@@ -79,6 +86,17 @@ public class ProjectionLagMonitor {
         Gauge.builder(LAST_SUCCESS_METRIC, lastSuccessfulMeasurement, AtomicLong::doubleValue)
                 .description("Unix timestamp in seconds of the last successful active projection lag measurement")
                 .register(meterRegistry);
+    }
+
+    public void assertMeasurementFresh() {
+        long lastSuccess = lastSuccessfulMeasurement.get();
+        if (measurementAvailable.get() != 1L || lastSuccess == 0L
+                || Instant.now().isAfter(Instant.ofEpochSecond(lastSuccess).plus(measurementMaxAge))) {
+            throw new ResponseStatusException(
+                    HttpStatus.SERVICE_UNAVAILABLE,
+                    "Kafka projection lag has not been measured successfully within "
+                            + measurementMaxAge + "; projection freshness cannot be guaranteed");
+        }
     }
 
     @Scheduled(fixedDelayString = "${app.kafka.lag.check-interval:5000}")
