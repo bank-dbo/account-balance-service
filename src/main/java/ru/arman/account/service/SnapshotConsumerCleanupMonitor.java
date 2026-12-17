@@ -5,6 +5,7 @@ import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Component;
+import ru.arman.account.entity.ProjectionGenerationEntity;
 import ru.arman.account.entity.ProjectionSnapshotRequestEntity;
 import ru.arman.account.messaging.consumer.ProjectionGenerationKafkaContainerManager;
 import ru.arman.account.messaging.consumer.SnapshotControlKafkaContainerManager;
@@ -22,7 +23,6 @@ public class SnapshotConsumerCleanupMonitor {
     private static final String FAILED = "FAILED";
     private static final String EXPIRED = "EXPIRED";
     private static final String VALID = "VALID";
-    private static final String GENERATION_FAILED = "FAILED";
 
     private final ProjectionSnapshotRequestRepository requestRepository;
     private final ProjectionSnapshotManifestRepository manifestRepository;
@@ -39,22 +39,30 @@ public class SnapshotConsumerCleanupMonitor {
             boolean terminal = FAILED.equals(request.getStatus())
                     || EXPIRED.equals(request.getStatus())
                     || isFullyValidated(request);
-            if (!terminal) {
-                continue;
+            if (terminal) {
+                stopSnapshotConsumers(request.getGenerationId());
             }
+        }
 
+        // Manual aborts can fail a generation without changing its snapshot-request status.
+        for (ProjectionGenerationEntity generation : generationRepository.findAllByStatusIn(List.of(FAILED))) {
             try {
-                controlContainerManager.stop(request.getGenerationId());
-                dataContainerManager.stop(request.getGenerationId());
-
-                var generation = generationRepository.findById(request.getGenerationId()).orElse(null);
-                if (generation != null && GENERATION_FAILED.equals(generation.getStatus())) {
-                    liveContainerManager.stop(request.getGenerationId());
-                }
+                stopSnapshotConsumers(generation.getGenerationId());
+                liveContainerManager.stop(generation.getGenerationId());
             } catch (RuntimeException exception) {
-                log.warn("Failed to stop snapshot consumers for generation '{}'; cleanup will retry",
-                        request.getGenerationId(), exception);
+                log.warn("Failed to stop consumers for failed generation '{}'; cleanup will retry",
+                        generation.getGenerationId(), exception);
             }
+        }
+    }
+
+    private void stopSnapshotConsumers(java.util.UUID generationId) {
+        try {
+            controlContainerManager.stop(generationId);
+            dataContainerManager.stop(generationId);
+        } catch (RuntimeException exception) {
+            log.warn("Failed to stop snapshot consumers for generation '{}'; cleanup will retry",
+                    generationId, exception);
         }
     }
 
