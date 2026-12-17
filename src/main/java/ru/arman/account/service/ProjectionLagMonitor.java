@@ -88,10 +88,14 @@ public class ProjectionLagMonitor {
                 .register(meterRegistry);
     }
 
-    public void assertMeasurementFresh() {
+    public boolean isMeasurementFresh() {
         long lastSuccess = lastSuccessfulMeasurement.get();
-        if (measurementAvailable.get() != 1L || lastSuccess == 0L
-                || Instant.now().isAfter(Instant.ofEpochSecond(lastSuccess).plus(measurementMaxAge))) {
+        return measurementAvailable.get() == 1L && lastSuccess != 0L
+                && !Instant.now().isAfter(Instant.ofEpochSecond(lastSuccess).plus(measurementMaxAge));
+    }
+
+    public void assertMeasurementFresh() {
+        if (!isMeasurementFresh()) {
             throw new ResponseStatusException(
                     HttpStatus.SERVICE_UNAVAILABLE,
                     "Kafka projection lag has not been measured successfully within "
