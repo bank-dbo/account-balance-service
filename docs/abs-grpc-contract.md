@@ -78,6 +78,8 @@ This serializes concurrent gRPC and Kafka writes for the same account within one
 
 The lock does not replace version checks; it makes the read-check-write sequence atomic relative to the other projection writers.
 
+PostgreSQL lock waits are bounded by `app.database.lock-timeout` (`DATABASE_LOCK_TIMEOUT`, default `2s`). The setting is applied transaction-locally with `SET LOCAL` semantics, so it is automatically cleared on commit or rollback and cannot leak through the Hikari connection pool. If the control-row, account-row, or advisory lock cannot be acquired within that interval, DBO returns HTTP `503` and the caller may retry. The lock timeout does not cancel the ABS RPC; it is applied only after the response arrives, inside the projection persistence transaction.
+
 For gRPC persistence, the active-generation control row is acquired with a shared pessimistic read lock, not an exclusive write lock. Concurrent point lookups can therefore persist different accounts in parallel. Generation activation and other control-plane transitions acquire an exclusive lock on the same row, so they wait for in-flight gRPC persistence transactions to finish; a lookup that arrives after activation detects the changed generation and returns HTTP 503. The per-account advisory lock still serializes writes for the same account.
 
 Concurrent REST requests for the same account may issue duplicate read-only ABS RPCs before either response is persisted. This is safe because the projection writer serializes the writes by account and applies independent version checks. It may add avoidable ABS load under a burst; cross-instance request coalescing is intentionally not implemented in this phase and should be considered only if production metrics show it is necessary.
