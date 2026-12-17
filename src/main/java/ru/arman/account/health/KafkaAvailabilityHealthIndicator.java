@@ -22,6 +22,7 @@ public class KafkaAvailabilityHealthIndicator implements HealthIndicator {
     private java.time.Duration timeout;
 
     private volatile boolean available;
+    private volatile boolean checked;
     private volatile String lastError = "Kafka availability has not been checked yet";
 
     @Scheduled(
@@ -37,18 +38,19 @@ public class KafkaAvailabilityHealthIndicator implements HealthIndicator {
             boolean wasAvailable = available;
             available = true;
             lastError = null;
-            if (!wasAvailable) {
+            checked = true;
+            if (!wasAvailable && checked) {
                 log.info("Kafka broker connectivity has been restored");
             }
         } catch (Exception exception) {
             boolean wasAvailable = available;
+            String currentError = exception.getClass().getSimpleName();
             available = false;
-            lastError = exception.getClass().getSimpleName();
-            if (wasAvailable) {
-                log.error("Kafka broker connectivity has been lost", exception);
-            } else {
-                log.warn("Kafka broker is not available: {}", lastError);
+            if (wasAvailable || !checked) {
+                log.warn("Kafka broker is not available: {}", currentError, exception);
             }
+            lastError = currentError;
+            checked = true;
         }
     }
 
