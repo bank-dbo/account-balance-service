@@ -176,3 +176,14 @@ The retry policy applies to the live projection consumer. Snapshot data and snap
 - DBO consumes at least once and persists projection changes, processed-event idempotency, partition progress, record count and rolling checksum in one PostgreSQL transaction.
 - DBO does not treat `SNAPSHOT_COMPLETED` as proof that the data import is finished. It validates each partition only after its consumer progress reaches `endOffsetExclusive`, then compares count and checksum.
 - The snapshot is eligible for catch-up only after every partition and the total account count validate successfully.
+
+
+## Kafka topic identity and history-loss detection
+
+When DBO captures the live-topic starting offsets for a projection generation, it also stores the Kafka topic UUID (`topicId`) alongside every live partition checkpoint in PostgreSQL. This identity belongs to the topic itself, not to its name or partition number.
+
+The active projection consistency monitor periodically compares the stored topic UUID with the UUID returned by Kafka metadata. It also verifies that the persisted partition set matches the current topic, and that each durable next offset is within the current earliest and latest available offsets.
+
+A missing or changed topic UUID, a changed partition set, an earliest offset greater than the durable next offset, or a durable next offset beyond the current end offset means the existing projection can no longer be proven consistent. DBO marks the active generation `DEGRADED`; REST reads return HTTP 503. Recovery requires a fresh full snapshot into a new projection generation. DBO must not silently reset the saved offsets or continue from the new topic's beginning.
+
+The topic UUID check detects deletion and recreation under the same topic name even when the recreated topic has the same partition count and has already accumulated records. A transient Kafka metadata/list-offset failure is not treated as proof of data loss; the monitor logs it and retries the check.
