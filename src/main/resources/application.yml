@@ -66,6 +66,8 @@ app:
       deadline: ${ABS_GRPC_DEADLINE:2s}
       max-concurrent-calls: ${ABS_GRPC_MAX_CONCURRENT_CALLS:3}
   kafka:
+    health-check-timeout: ${ACCOUNT_STATE_KAFKA_HEALTH_CHECK_TIMEOUT:2s}
+    health-check-interval: ${ACCOUNT_STATE_KAFKA_HEALTH_CHECK_INTERVAL:5000}
     consumer:
       generation-group-prefix: ${ACCOUNT_STATE_GENERATION_CONSUMER_GROUP_PREFIX:account-balance-service}
     topics:
@@ -90,7 +92,7 @@ management:
         enabled: true
       group:
         readiness:
-          include: readinessState,projection
+          include: readinessState,projection,kafkaAvailabilityHealthIndicator
       status:
         order: DOWN,OUT_OF_SERVICE,DEGRADED,UNKNOWN,UP
         http-mapping:
