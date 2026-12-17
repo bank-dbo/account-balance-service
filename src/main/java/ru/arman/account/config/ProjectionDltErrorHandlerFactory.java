@@ -55,7 +55,7 @@ public class ProjectionDltErrorHandlerFactory {
         );
         errorHandler.setBackOffFunction((record, exception) ->
                 isTransientDatabaseConnectivityFailure(exception)
-                        ? new FixedBackOff(5_000L, FixedBackOff.UNLIMITED_ATTEMPTS)
+                        ? new DatabaseConnectivityBackOff()
                         : new FixedBackOff(1_000L, 3L)
         );
         errorHandler.addNotRetryableExceptions(IllegalArgumentException.class);
