@@ -38,6 +38,9 @@ All three live balance amounts must be plain decimal strings (not JSON numbers o
 
 Every live record key must exactly match the UUID in its `accountId` payload field. Account and balance versions are independent monotonic version domains. `eventId` must be globally unique per logical event across both event types, and repeated delivery of the same logical event must retain its `eventId`. A higher version replaces the corresponding projection; a lower version is stale and ignored. Different payloads for the same version are treated as inconsistent source data and sent through the normal retry/DLT path.
 
+
+**Initial event ordering is an ABS publication responsibility.** When an account first appears in the live stream, ABS must publish its `ACCOUNT_SNAPSHOT` before any `BALANCE_SNAPSHOT` or `ACCOUNT_RESTRICTIONS_SNAPSHOT` for that account. All records for one account use `accountId` as the Kafka key, preserving their append order within the partition. DBO does not reorder or buffer events and does not call the ABS gRPC lookup to repair a missing-account dependency during Kafka consumption. If a balance or restrictions event is consumed before its account exists in the projection, DBO treats this as a processing failure and applies the configured retry/DLT policy. The original event is retained for operator investigation and replay/repair after the source-side ordering issue is addressed. DBO detects and contains the contract violation; it cannot guarantee or enforce the order in which ABS publishes records.
+
 Account deletion is a versioned `ACCOUNT_SNAPSHOT` tombstone: `deleted=true` requires `deletedAt`, while a non-deleted account uses `deleted=false` and `deletedAt=null`. DBO retains the tombstone in PostgreSQL to prevent stale events from recreating the account, but excludes deleted accounts from customer-facing read APIs.
 
 ## Projection lifecycle
