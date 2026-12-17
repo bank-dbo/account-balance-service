@@ -42,6 +42,8 @@ public class ProjectionLagMonitor {
             "account.balance.kafka.consumer.lag.measurement.available";
     private static final String LAST_SUCCESS_METRIC =
             "account.balance.kafka.consumer.lag.measurement.last.success.timestamp";
+    private static final String STALLED_PARTITIONS_METRIC =
+            "account.balance.kafka.consumer.stalled.partitions";
 
     private final AdminClient adminClient;
     private final ProjectionControlRepository controlRepository;
@@ -52,6 +54,7 @@ public class ProjectionLagMonitor {
     private final AtomicLong lagThreshold = new AtomicLong();
     private final AtomicLong measurementAvailable = new AtomicLong();
     private final AtomicLong lastSuccessfulMeasurement = new AtomicLong();
+    private final AtomicLong stalledPartitionCount = new AtomicLong();
     private final AtomicReference<UUID> measuredGenerationId = new AtomicReference<>();
     private final ConcurrentMap<Integer, AtomicLong> partitionLag = new ConcurrentHashMap<>();
 
@@ -67,11 +70,16 @@ public class ProjectionLagMonitor {
     @Value("${app.kafka.lag.measurement-max-age:30s}")
     private Duration measurementMaxAge;
 
+    @Value("${app.kafka.consumer.stall-timeout:30s}")
+    private Duration consumerStallTimeout;
+
     @PostConstruct
     public void registerMetrics() {
         if (maxAllowedLag < 1 || adminTimeout == null || adminTimeout.isNegative()
                 || adminTimeout.isZero() || measurementMaxAge == null
-                || measurementMaxAge.isNegative() || measurementMaxAge.isZero()) {
+                || measurementMaxAge.isNegative() || measurementMaxAge.isZero()
+                || consumerStallTimeout == null || consumerStallTimeout.isNegative()
+                || consumerStallTimeout.isZero()) {
             throw new IllegalArgumentException("Kafka lag threshold and monitor timeouts must be positive");
         }
         lagThreshold.set(maxAllowedLag);
@@ -87,6 +95,9 @@ public class ProjectionLagMonitor {
                 .register(meterRegistry);
         Gauge.builder(LAST_SUCCESS_METRIC, lastSuccessfulMeasurement, AtomicLong::doubleValue)
                 .description("Unix timestamp in seconds of the last successful active projection lag measurement")
+                .register(meterRegistry);
+        Gauge.builder(STALLED_PARTITIONS_METRIC, stalledPartitionCount, AtomicLong::doubleValue)
+                .description("Number of active live partitions with pending offsets and no recent durable progress")
                 .register(meterRegistry);
     }
 
@@ -112,6 +123,7 @@ public class ProjectionLagMonitor {
         Map<Integer, Long> lagByPartition;
         long observedTotalLag;
         long maxPartitionLag;
+        Set<Integer> stalledPartitions;
 
         try {
             generationId = controlRepository.findById(CONTROL_KEY)
@@ -194,6 +206,17 @@ public class ProjectionLagMonitor {
                 return;
             }
             maxPartitionLag = lagByPartition.values().stream().mapToLong(Long::longValue).max().orElse(0L);
+            Instant progressDeadline = Instant.now().minus(consumerStallTimeout);
+            stalledPartitions = new HashSet<>();
+            for (var progress : progressRows) {
+                int partitionId = progress.getId().getPartitionId();
+                long partitionLagValue = lagByPartition.get(partitionId);
+                Instant lastProgressAt = progress.getUpdatedAt();
+                if (partitionLagValue > 0L
+                        && (lastProgressAt == null || lastProgressAt.isBefore(progressDeadline))) {
+                    stalledPartitions.add(partitionId);
+                }
+            }
         } catch (Exception exception) {
             markMeasurementUnavailable("Kafka metadata or offset measurement failed");
             log.warn("Could not calculate active projection Kafka lag; the next scheduled check will retry",
@@ -203,10 +226,12 @@ public class ProjectionLagMonitor {
 
         updateMetrics(lagByPartition, observedTotalLag);
 
+        stalledPartitionCount.set(stalledPartitions.size());
         String details = "topic=" + liveTopic + ", partitionLag=" + lagByPartition
-                + ", totalLag=" + observedTotalLag;
+                + ", totalLag=" + observedTotalLag + ", stalledPartitions=" + stalledPartitions;
         try {
-            lagHealthService.updateLagHealth(generationId, maxPartitionLag, maxAllowedLag, details);
+            lagHealthService.updateLagHealth(
+                    generationId, maxPartitionLag, maxAllowedLag, !stalledPartitions.isEmpty(), details);
             markMeasurementAvailable(generationId);
         } catch (Exception exception) {
             markMeasurementUnavailable("lag health state could not be reconciled with the latest measurement");
@@ -215,8 +240,10 @@ public class ProjectionLagMonitor {
                     generationId, exception);
         }
 
-        log.debug("Active projection Kafka lag: generation={}, maxPartitionLag={}, totalLag={}, threshold={}",
-                generationId, maxPartitionLag, observedTotalLag, maxAllowedLag);
+        log.debug("Active projection Kafka lag: generation={}, maxPartitionLag={}, totalLag={}, threshold={}, "
+                        + "stalledPartitions={}, stallTimeout={}",
+                generationId, maxPartitionLag, observedTotalLag, maxAllowedLag,
+                stalledPartitions, consumerStallTimeout);
     }
 
     private void updateMetrics(Map<Integer, Long> lagByPartition, long observedTotalLag) {
