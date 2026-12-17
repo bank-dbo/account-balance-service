@@ -3,6 +3,10 @@ server:
   shutdown: graceful
 
 spring:
+  task:
+    scheduling:
+      pool:
+        size: 4
   lifecycle:
     timeout-per-shutdown-phase: 10s
   application:
