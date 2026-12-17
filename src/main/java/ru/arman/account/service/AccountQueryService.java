@@ -93,12 +93,12 @@ public class AccountQueryService {
 
     private UUID activeGenerationId() {
         kafkaAvailabilityHealthIndicator.assertAvailable();
-        projectionLagMonitor.assertMeasurementFresh();
         ProjectionControlEntity control = projectionControlRepository.findById(CONTROL_KEY)
                 .orElseThrow(() -> new IllegalStateException("Projection control record was not initialized"));
         if (control.getActiveGenerationId() == null) {
             throw new IllegalStateException("Active projection generation is not configured");
         }
+        projectionLagMonitor.assertMeasurementFresh(control.getActiveGenerationId());
         ProjectionGenerationEntity generation = generationRepository.findById(control.getActiveGenerationId())
                 .orElseThrow(() -> new ResponseStatusException(
                         HttpStatus.SERVICE_UNAVAILABLE, "Active projection generation is missing"));
