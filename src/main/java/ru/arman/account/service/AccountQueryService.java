@@ -40,6 +40,7 @@ public class AccountQueryService {
     private final ProjectionSnapshotManifestRepository snapshotManifestRepository;
     private final ProjectionSnapshotPartitionRepository snapshotPartitionRepository;
     private final KafkaAvailabilityHealthIndicator kafkaAvailabilityHealthIndicator;
+    private final ProjectionLagMonitor projectionLagMonitor;
     private final ProjectionGenerationKafkaContainerManager liveContainerManager;
 
     @Transactional(readOnly = true)
@@ -92,6 +93,7 @@ public class AccountQueryService {
 
     private UUID activeGenerationId() {
         kafkaAvailabilityHealthIndicator.assertAvailable();
+        projectionLagMonitor.assertMeasurementFresh();
         ProjectionControlEntity control = projectionControlRepository.findById(CONTROL_KEY)
                 .orElseThrow(() -> new IllegalStateException("Projection control record was not initialized"));
         if (control.getActiveGenerationId() == null) {
