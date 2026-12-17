@@ -232,3 +232,15 @@ Configuration:
 - `ACCOUNT_STATE_KAFKA_LAG_ADMIN_TIMEOUT` — Kafka metadata/offset request timeout; default `10s`.
 
 The record-count threshold is an operational guardrail, not a strict age-of-data SLA. The same record lag can represent very different staleness durations at different event rates; production thresholds should be tuned using observed traffic and business freshness requirements. A temporary Kafka metadata/offset-query failure does not automatically degrade or restore projection health; the monitor logs the failure and retries at the next interval.
+
+
+### Lag measurement availability and freshness
+
+The lag monitor exports two additional metrics:
+
+- `account_balance_kafka_consumer_lag_measurement_available` — `1` when the latest complete measurement succeeded, otherwise `0`. It is set to `0` when the active generation/checkpoints are missing, Kafka metadata or offsets cannot be read, topic identity or partition topology cannot be verified, or durable offsets are invalid.
+- `account_balance_kafka_consumer_lag_measurement_last_success_timestamp` — Unix timestamp in seconds of the last successful complete measurement. It remains unchanged when a measurement fails.
+
+Grafana alerts when measurement availability is `0` or the last successful measurement is older than 30 seconds. The alert is independent of projection health: a monitoring failure alone does not set the active generation to `DEGRADED` or restore it to `HEALTHY`. The existing Kafka availability and topic-integrity monitors remain responsible for their respective health decisions. If the service itself is unreachable, the separate service-down alert applies.
+
+The lag value is calculated from Kafka offsets, not from a count of application events. Kafka offsets can contain gaps (for example, due to compaction or transactional records), so `endOffset - nextOffsetToProcess` is an offset distance and an operational approximation of backlog, not a guaranteed exact count of user-visible records or a time-based freshness SLA.
