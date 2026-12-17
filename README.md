@@ -125,3 +125,15 @@ An unresolved DLT failure blocks a building generation from becoming ready. Acti
 Kafka consumers use Spring Kafka's container-pausing backoff handler for processing retries. PostgreSQL connection/resource failures on the live projection stream pause the affected generation container for five seconds between unlimited retries; snapshot-data and snapshot-control containers pause for their existing one-second unlimited retry policy. Paused consumers continue polling to maintain group membership, and failed records remain unacknowledged until their PostgreSQL transaction succeeds. This pauses only the affected listener containers, not the application or unrelated consumers.
 
 Build and runtime verification are intentionally not run as part of repository editing.
+
+
+## Active projection lag guardrail
+
+The service monitors durable Kafka offsets for the active projection every five seconds. If any live partition is more than 1,000 records behind the Kafka end offset, the active projection becomes `DEGRADED` and REST reads return HTTP 503. It automatically returns to `HEALTHY` after lag falls below the threshold only when no unresolved DLT incidents or stronger integrity failures remain.
+
+Prometheus metrics:
+
+- `account_balance_kafka_consumer_lag` — lag per topic partition.
+- `account_balance_kafka_consumer_lag_total` — total active projection lag.
+
+The threshold is configurable per partition with `ACCOUNT_STATE_KAFKA_MAX_LAG_RECORDS` (default `1000`). Monitoring interval and Kafka AdminClient timeout are configurable with `ACCOUNT_STATE_KAFKA_LAG_CHECK_INTERVAL` (default `5000` ms) and `ACCOUNT_STATE_KAFKA_LAG_ADMIN_TIMEOUT` (default `10s`). The record threshold is not a time-based freshness SLA; tune it using measured event rates. See [active projection lag monitoring](docs/snapshot-kafka-contract.md#active-projection-lag-monitoring).
