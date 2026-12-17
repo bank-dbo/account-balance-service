@@ -159,7 +159,7 @@ public class LiveTopicPartitionConsistencyMonitor {
                 || (generation.getHealthReason() != null
                 && (generation.getHealthReason().startsWith(INTEGRITY_HEALTH_REASON_PREFIX)
                 || generation.getHealthReason().startsWith("KAFKA_PARTITIONS:")
-                || generation.getHealthReason().startsWith("KAFKA_LAG:"))) {
+                || generation.getHealthReason().startsWith("KAFKA_LAG:")))) {
             generation.setHealthStatus(DEGRADED);
             generation.setHealthReason(reason);
             generationRepository.save(generation);
