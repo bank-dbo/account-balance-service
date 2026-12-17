@@ -133,3 +133,7 @@ management:
     metrics:
       export:
         enabled: false
+
+logging:
+  pattern:
+    level: "%5p [${spring.application.name:application}] trace_id=%X{traceId:-none} span_id=%X{spanId:-none} correlation_id=%X{correlationId:-none}"
