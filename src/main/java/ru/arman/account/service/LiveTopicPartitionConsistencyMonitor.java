@@ -1,11 +1,15 @@
 package ru.arman.account.service;
 
+import java.util.HashMap;
+import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.TimeUnit;
 import java.util.stream.Collectors;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.apache.kafka.clients.admin.AdminClient;
+import org.apache.kafka.clients.admin.OffsetSpec;
+import org.apache.kafka.common.TopicPartition;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Component;
@@ -24,7 +28,7 @@ public class LiveTopicPartitionConsistencyMonitor {
     private static final String ACTIVE = "ACTIVE";
     private static final String HEALTHY = "HEALTHY";
     private static final String DEGRADED = "DEGRADED";
-    private static final String PARTITION_HEALTH_REASON_PREFIX = "KAFKA_PARTITIONS:";
+    private static final String INTEGRITY_HEALTH_REASON_PREFIX = "KAFKA_STREAM_INTEGRITY:";
 
     private final AdminClient adminClient;
     private final ProjectionControlRepository controlRepository;
@@ -64,33 +68,61 @@ public class LiveTopicPartitionConsistencyMonitor {
             Set<Integer> actualPartitions = description.partitions().stream()
                     .map(partition -> partition.partition())
                     .collect(Collectors.toSet());
-            Set<Integer> persistedPartitions = progressRepository
-                    .findAllByGenerationAndTopic(generation.getGenerationId(), liveTopic).stream()
+            var progressRows = progressRepository
+                    .findAllByGenerationAndTopic(generation.getGenerationId(), liveTopic);
+            Set<Integer> persistedPartitions = progressRows.stream()
                     .map(progress -> progress.getId().getPartitionId())
                     .collect(Collectors.toSet());
 
-            if (actualPartitions.equals(persistedPartitions)) {
+            if (!actualPartitions.equals(persistedPartitions)) {
+                degrade(generation, "partition set changed; persisted=" + persistedPartitions
+                        + ", actual=" + actualPartitions);
                 return;
             }
 
-            String reason = PARTITION_HEALTH_REASON_PREFIX
-                    + " live topic '" + liveTopic + "' partition set changed; persisted="
-                    + persistedPartitions + ", actual=" + actualPartitions
-                    + ". A full projection rebuild is required.";
-            if (HEALTHY.equals(generation.getHealthStatus())
-                    || (generation.getHealthReason() != null
-                    && generation.getHealthReason().startsWith(PARTITION_HEALTH_REASON_PREFIX))) {
-                generation.setHealthStatus(DEGRADED);
-                generation.setHealthReason(reason);
-                generationRepository.save(generation);
+            Map<TopicPartition, OffsetSpec> earliestRequests = new HashMap<>();
+            for (Integer partitionId : actualPartitions) {
+                earliestRequests.put(new TopicPartition(liveTopic, partitionId), OffsetSpec.earliest());
             }
-            log.error("Active projection generation '{}' is degraded because Kafka partition set changed: "
-                            + "persisted={}, actual={}. A full projection rebuild is required.",
-                    generation.getGenerationId(), persistedPartitions, actualPartitions);
+            var earliestOffsets = adminClient.listOffsets(earliestRequests).all()
+                    .get(10, TimeUnit.SECONDS);
+
+            for (var progress : progressRows) {
+                int partitionId = progress.getId().getPartitionId();
+                TopicPartition topicPartition = new TopicPartition(liveTopic, partitionId);
+                long earliestAvailableOffset = earliestOffsets.get(topicPartition).offset();
+                Long nextOffsetToProcess = progress.getNextOffsetToProcess();
+
+                if (nextOffsetToProcess == null) {
+                    degrade(generation, "durable next offset is null for partition " + partitionId);
+                    return;
+                }
+                if (nextOffsetToProcess < earliestAvailableOffset) {
+                    degrade(generation, "Kafka retention removed unprocessed history for partition "
+                            + partitionId + "; durableNextOffset=" + nextOffsetToProcess
+                            + ", earliestAvailableOffset=" + earliestAvailableOffset
+                            + ". A fresh full snapshot/rebuild is required.");
+                    return;
+                }
+            }
         } catch (Exception exception) {
-            // Kafka metadata unavailability is transient and is not proof of a partition change.
-            log.warn("Could not verify partition consistency for Kafka topic '{}'; will retry",
+            // Kafka metadata unavailability is transient and is not proof of data loss.
+            log.warn("Could not verify live Kafka stream integrity for topic '{}'; will retry",
                     liveTopic, exception);
         }
+    }
+
+    private void degrade(ProjectionGenerationEntity generation, String detail) {
+        String reason = INTEGRITY_HEALTH_REASON_PREFIX + " " + detail;
+        if (HEALTHY.equals(generation.getHealthStatus())
+                || (generation.getHealthReason() != null
+                && (generation.getHealthReason().startsWith(INTEGRITY_HEALTH_REASON_PREFIX)
+                || generation.getHealthReason().startsWith("KAFKA_PARTITIONS:")))) {
+            generation.setHealthStatus(DEGRADED);
+            generation.setHealthReason(reason);
+            generationRepository.save(generation);
+        }
+        log.error("Active projection generation '{}' failed Kafka stream integrity check: {}",
+                generation.getGenerationId(), detail);
     }
 }
