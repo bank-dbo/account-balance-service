@@ -21,9 +21,11 @@ public class ProjectionLagHealthService {
     private final ProjectionControlRepository controlRepository;
     private final ProjectionGenerationRepository generationRepository;
     private final ProjectionGenerationDltFailureRepository dltFailureRepository;
+    private final PostgresLockTimeoutConfigurer lockTimeoutConfigurer;
 
     @Transactional
     public void updateLagHealth(UUID expectedGenerationId, long maxLag, long maxAllowedLag, String details) {
+        lockTimeoutConfigurer.apply();
         var control = controlRepository.findByControlKeyForShare(CONTROL_KEY).orElse(null);
         if (control == null || !expectedGenerationId.equals(control.getActiveGenerationId())) {
             return;
