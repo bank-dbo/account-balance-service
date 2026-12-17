@@ -6,6 +6,7 @@ import lombok.extern.slf4j.Slf4j;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Component;
 import ru.arman.account.entity.ProjectionControlEntity;
+import ru.arman.account.messaging.consumer.ProjectionGenerationKafkaContainerManager;
 import ru.arman.account.repository.ProjectionControlRepository;
 import ru.arman.account.repository.ProjectionGenerationRepository;
 
@@ -21,6 +22,7 @@ public class ProjectionCatchUpMonitor {
     private final ProjectionGenerationRepository generationRepository;
     private final ProjectionCatchUpService catchUpService;
     private final ProjectionGenerationService generationService;
+    private final ProjectionGenerationKafkaContainerManager containerManager;
 
     private UUID lastCaughtUpGenerationId;
 
@@ -74,6 +76,17 @@ public class ProjectionCatchUpMonitor {
                     log.debug("Building projection generation '{}' is catching up: {}",
                             buildingGenerationId, result.lagByPartition());
                 }
+                lastCaughtUpGenerationId = null;
+            }
+        } catch (ProjectionHistoryExpiredException exception) {
+            UUID buildingGenerationId = projectionControlRepository.findById(CONTROL_KEY)
+                    .map(ProjectionControlEntity::getBuildingGenerationId)
+                    .orElse(null);
+            if (buildingGenerationId != null) {
+                log.error("Failing building projection generation '{}' because required Kafka history expired",
+                        buildingGenerationId, exception);
+                generationService.failGeneration(buildingGenerationId, exception.getMessage());
+                containerManager.stop(buildingGenerationId);
                 lastCaughtUpGenerationId = null;
             }
         } catch (IllegalStateException exception) {
