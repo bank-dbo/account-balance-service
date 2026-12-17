@@ -47,7 +47,7 @@ public class ProjectionLagHealthService {
                 generation.setHealthStatus(DEGRADED);
                 generation.setHealthReason(LAG_HEALTH_REASON_PREFIX
                         + " maximum partition lag is " + maxLag
-                        + " records, exceeding the configured threshold of " + maxAllowedLag
+                        + " offsets, exceeding the configured threshold of " + maxAllowedLag
                         + "; " + details);
                 generationRepository.save(generation);
             }
