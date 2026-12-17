@@ -11,7 +11,7 @@ Read-only account and balance projection for the DBO channel. The ABS is the sys
 - If ABS does not acknowledge a published request with `SNAPSHOT_STARTED` before the configured response timeout, DBO republishes the same request ID. ABS must therefore implement request idempotency as described in the snapshot contract.
 - Snapshot data and control are separate topics. DBO does not rely on their arrival order: it validates per-partition end offsets, record counts and SHA-256 chain checksums from the manifest.
 - A new projection generation is built alongside the active generation. Once the snapshot is validated and live Kafka processing catches up, DBO stops both generation consumers, compares their persisted live offsets and atomically switches the active-generation pointer in PostgreSQL.
-- Redis and gRPC are not used by this service.
+- Redis is not used. gRPC is used only for a point lookup when a requested account is completely absent from the local projection; Kafka remains the primary update channel.
 
 See [Kafka snapshot contract](docs/snapshot-kafka-contract.md) and [REST API contract](docs/rest-api-contract.md).
 
