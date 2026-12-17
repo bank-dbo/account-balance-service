@@ -70,7 +70,12 @@ public class ProjectionDltErrorHandlerFactory {
 
                 // SQLState class 08 is the JDBC-defined connection-exception class.
                 if (sqlState != null) {
-                    if (sqlState.startsWith("08")) {
+                    if (sqlState.startsWith("08")
+                            || "57P01".equals(sqlState)
+                            || "57P02".equals(sqlState)
+                            || "57P03".equals(sqlState)) {
+                        // PostgreSQL administrative shutdown, crash shutdown, and startup
+                        // rejection are transient database-availability conditions.
                         return true;
                     }
                 } else if (sqlException instanceof SQLTransientConnectionException
