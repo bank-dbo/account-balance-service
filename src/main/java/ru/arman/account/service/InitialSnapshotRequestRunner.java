@@ -19,6 +19,7 @@ import ru.arman.account.repository.ProjectionSnapshotRequestRepository;
 
 @Component
 @RequiredArgsConstructor
+@Slf4j
 public class InitialSnapshotRequestRunner implements ApplicationRunner {
     private static final String CONTROL_KEY = "ACCOUNT_STATE";
     private static final UUID INITIAL_GENERATION_ID =
