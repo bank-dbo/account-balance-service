@@ -30,8 +30,11 @@ spring:
   liquibase:
     change-log: classpath:db/changelog/db.changelog-master.yaml
   kafka:
+    template:
+      observation-enabled: true
     listener:
       ack-mode: record
+      observation-enabled: true
     bootstrap-servers: ${SPRING_KAFKA_BOOTSTRAP_SERVERS:localhost:29092}
     consumer:
       group-id: account-balance-service
@@ -113,8 +116,20 @@ management:
         order: DOWN,OUT_OF_SERVICE,DEGRADED,UNKNOWN,UP
         http-mapping:
           DEGRADED: 503
+  metrics:
+    distribution:
+      percentiles-histogram:
+        http.server.requests: true
   tracing:
+    baggage:
+      remote-fields:
+        - correlationId
+      correlation:
+        fields:
+          - correlationId
     sampling:
       probability: 1.0
-    baggage:
-      remote-fields: correlationId
+  otlp:
+    metrics:
+      export:
+        enabled: false
