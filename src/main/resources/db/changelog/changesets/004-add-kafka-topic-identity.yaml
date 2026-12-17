@@ -1,0 +1,13 @@
+databaseChangeLog:
+  - changeSet:
+      id: 004-add-kafka-topic-identity
+      author: Arman Nurgaliev
+      changes:
+        - addColumn:
+            tableName: projection_generation_partition_progress
+            columns:
+              - column:
+                  name: topic_id
+                  type: VARCHAR(64)
+                  constraints:
+                    nullable: true
