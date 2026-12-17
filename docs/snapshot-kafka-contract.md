@@ -13,6 +13,23 @@ This document describes the contract expected by DBO. The ABS publisher is exter
 
 The topic names are configurable in DBO. All topics must exist before the application starts. The snapshot data topic must use `cleanup.policy=delete` (not compaction) and both snapshot topics must retain records long enough for every DBO generation to finish or resume its import. Otherwise a later export could compact or expire records that an earlier generation has not consumed yet.
 
+## Kafka partition-count lifecycle
+
+The partition count and partition IDs of `account-state-updates` are treated as immutable during the lifetime of a projection generation. DBO persists one durable next-offset checkpoint per generation and live-topic partition. The consumer requires a checkpoint for every partition assigned by Kafka; it must not guess an offset for a newly added partition or silently ignore a removed partition.
+
+DBO periodically compares the actual Kafka live-topic partition set with the partition set persisted for the active generation. A mismatch degrades the active projection and REST reads fail closed with HTTP 503. A temporary Kafka metadata lookup failure is logged and retried; it is not by itself treated as proof that the partition set changed. A building generation also cannot pass catch-up/readiness when its persisted partition set differs from Kafka metadata.
+
+Changing the live topic partition count therefore requires a controlled projection rebuild:
+1. Coordinate the change with the ABS publisher and DBO operations; do not expand partitions while expecting the current active generation to remain healthy.
+2. Ensure the DLT topic has at least as many partitions as the live source topic, because DBO publishes failed records to the same partition number.
+3. Apply the partition change.
+4. Start a new full snapshot/rebuild after the new partition set is in place. The new generation captures offsets and creates checkpoints for the new partition set.
+5. Allow the new generation to validate its snapshot, consume live events from all partitions, resolve any DLT failures, and pass the final readiness check before activation.
+
+Do not attempt to repair a partition-count mismatch by manually inserting or deleting checkpoint rows or by resetting consumer-group offsets. The snapshot barrier and per-generation checkpoints must be recreated together. If the partition set changes again during a rebuild, that generation must not be activated; restart the rebuild after the partition topology is stable.
+
+Because Kafka's key-to-partition mapping can change when the partition count increases, records for one `accountId` may be routed to a different partition after expansion. The full snapshot plus the captured live offsets is what re-establishes a consistent projection; per-account version checks remain mandatory across the transition.
+
 ## Request
 
 DBO captures the latest offsets of the live, snapshot-data and snapshot-control topics, persists them, starts its three consumers from those offsets, and only then publishes the request.
