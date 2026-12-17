@@ -136,5 +136,9 @@ Prometheus metrics:
 - `account_balance_kafka_consumer_lag` — lag per topic partition.
 - `account_balance_kafka_consumer_lag_records` — total active projection lag.
 - `account_balance_kafka_consumer_lag_threshold` — configured maximum lag per partition.
+- `account_balance_kafka_consumer_lag_measurement_available` — `1` when the latest lag measurement completed successfully, otherwise `0`.
+- `account_balance_kafka_consumer_lag_measurement_last_success_timestamp` — Unix timestamp (seconds) of the last successful lag measurement.
+
+A separate Grafana alert fires if measurement availability is `0` or the last successful measurement is older than 30 seconds. This monitoring failure does not by itself change projection health; Kafka availability and projection-integrity checks remain separate.
 
 The threshold is configurable per partition with `ACCOUNT_STATE_KAFKA_MAX_LAG_RECORDS` (default `1000`). Monitoring interval and Kafka AdminClient timeout are configurable with `ACCOUNT_STATE_KAFKA_LAG_CHECK_INTERVAL` (default `5000` ms) and `ACCOUNT_STATE_KAFKA_LAG_ADMIN_TIMEOUT` (default `10s`). The record threshold is not a time-based freshness SLA; tune it using measured event rates. See [active projection lag monitoring](docs/snapshot-kafka-contract.md#active-projection-lag-monitoring).
