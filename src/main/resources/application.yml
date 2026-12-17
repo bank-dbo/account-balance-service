@@ -76,6 +76,7 @@ app:
       max-records: ${ACCOUNT_STATE_KAFKA_MAX_LAG_RECORDS:1000}
       check-interval: ${ACCOUNT_STATE_KAFKA_LAG_CHECK_INTERVAL:5000}
       admin-timeout: ${ACCOUNT_STATE_KAFKA_LAG_ADMIN_TIMEOUT:10s}
+      measurement-max-age: ${ACCOUNT_STATE_KAFKA_LAG_MEASUREMENT_MAX_AGE:30s}
     consumer:
       generation-group-prefix: ${ACCOUNT_STATE_GENERATION_CONSUMER_GROUP_PREFIX:account-balance-service}
       assignment-timeout: ${ACCOUNT_STATE_KAFKA_CONSUMER_ASSIGNMENT_TIMEOUT:30s}
