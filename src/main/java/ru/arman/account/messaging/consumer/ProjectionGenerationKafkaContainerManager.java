@@ -3,8 +3,10 @@ package ru.arman.account.messaging.consumer;
 import com.fasterxml.jackson.databind.JsonNode;
 import jakarta.annotation.PreDestroy;
 import java.time.Duration;
+import java.time.Instant;
 import java.util.UUID;
 import java.util.Collection;
+import java.util.Set;
 import org.apache.kafka.clients.consumer.Consumer;
 import org.apache.kafka.common.TopicPartition;
 import org.springframework.kafka.listener.ConsumerAwareRebalanceListener;
@@ -43,6 +45,10 @@ public class ProjectionGenerationKafkaContainerManager {
     private final ConcurrentMap<UUID, ConcurrentMessageListenerContainer<Object, Object>> containers =
             new ConcurrentHashMap<>();
     private final ConcurrentMap<UUID, Boolean> buildingRoles = new ConcurrentHashMap<>();
+    private final ConcurrentMap<UUID, Set<TopicPartition>> assignedPartitions = new ConcurrentHashMap<>();
+    private final ConcurrentMap<PartitionKey, Instant> lastAssignedAt = new ConcurrentHashMap<>();
+    private final ConcurrentMap<PartitionKey, Instant> unassignedAt = new ConcurrentHashMap<>();
+    private final ConcurrentMap<PartitionKey, Instant> processingStartedAt = new ConcurrentHashMap<>();
 
     public ProjectionGenerationKafkaContainerManager(
             ConsumerFactory<Object, Object> consumerFactory,
@@ -104,6 +110,17 @@ public class ProjectionGenerationKafkaContainerManager {
             properties.setIdleEventInterval(1_000L);
             properties.setConsumerRebalanceListener(new ConsumerAwareRebalanceListener() {
                 @Override
+                public void onPartitionsRevokedBeforeCommit(
+                        Consumer<?, ?> consumer, Collection<TopicPartition> partitions) {
+                    markPartitionsUnassigned(generationId, partitions);
+                }
+
+                @Override
+                public void onPartitionsLost(Consumer<?, ?> consumer, Collection<TopicPartition> partitions) {
+                    markPartitionsUnassigned(generationId, partitions);
+                }
+
+                @Override
                 public void onPartitionsAssigned(Consumer<?, ?> consumer, Collection<TopicPartition> partitions) {
                     for (TopicPartition partition : partitions) {
                         var id = new ProjectionGenerationPartitionProgressId(
@@ -130,6 +147,7 @@ public class ProjectionGenerationKafkaContainerManager {
                                     generationId, partition.topic(), partition.partition(), nextOffset,
                                     persistedNextOffset, unresolvedDlt);
                         }
+                        markPartitionAssigned(generationId, partition);
                         assigned.countDown();
                     }
                 }
@@ -142,6 +160,7 @@ public class ProjectionGenerationKafkaContainerManager {
                         (String) record.key(),
                         (JsonNode) record.value()
                 );
+                markProcessingStarted(generationId, record.topic(), record.partition());
                 try {
                     eventConsumer.consume(generationId, building, typedRecord);
                     checkpointGuard.markProcessingSucceeded(
@@ -150,6 +169,8 @@ public class ProjectionGenerationKafkaContainerManager {
                     checkpointGuard.markProcessingFailed(
                             generationId, record.topic(), record.partition());
                     throw exception;
+                } finally {
+                    markProcessingFinished(generationId, record.topic(), record.partition());
                 }
             });
 
@@ -186,6 +207,8 @@ public class ProjectionGenerationKafkaContainerManager {
         }
 
         stopContainerAndWait(generationId, container);
+        Set<TopicPartition> currentlyAssigned = assignedPartitions.getOrDefault(generationId, Set.of());
+        markPartitionsUnassigned(generationId, currentlyAssigned);
         containers.remove(generationId, container);
         buildingRoles.remove(generationId);
         checkpointGuard.clearTransientFailures(generationId);
@@ -260,5 +283,56 @@ public class ProjectionGenerationKafkaContainerManager {
     public synchronized boolean isRunning(UUID generationId) {
         ConcurrentMessageListenerContainer<Object, Object> container = containers.get(generationId);
         return container != null && container.isRunning();
+    }
+
+    public PartitionRuntimeState getPartitionRuntimeState(UUID generationId, String topic, int partition) {
+        PartitionKey key = new PartitionKey(generationId, topic, partition);
+        Set<TopicPartition> assigned = assignedPartitions.get(generationId);
+        TopicPartition topicPartition = new TopicPartition(topic, partition);
+        return new PartitionRuntimeState(
+                assigned != null && assigned.contains(topicPartition),
+                lastAssignedAt.get(key),
+                unassignedAt.get(key),
+                processingStartedAt.get(key)
+        );
+    }
+
+    private void markPartitionAssigned(UUID generationId, TopicPartition partition) {
+        PartitionKey key = new PartitionKey(generationId, partition.topic(), partition.partition());
+        assignedPartitions.computeIfAbsent(generationId, ignored -> ConcurrentHashMap.newKeySet())
+                .add(partition);
+        lastAssignedAt.put(key, Instant.now());
+        unassignedAt.remove(key);
+    }
+
+    private void markPartitionsUnassigned(UUID generationId, Collection<TopicPartition> partitions) {
+        Set<TopicPartition> assigned = assignedPartitions.computeIfAbsent(
+                generationId, ignored -> ConcurrentHashMap.newKeySet());
+        Instant now = Instant.now();
+        for (TopicPartition partition : partitions) {
+            assigned.remove(partition);
+            PartitionKey key = new PartitionKey(generationId, partition.topic(), partition.partition());
+            unassignedAt.put(key, now);
+            processingStartedAt.remove(key);
+        }
+    }
+
+    private void markProcessingStarted(UUID generationId, String topic, int partition) {
+        processingStartedAt.put(new PartitionKey(generationId, topic, partition), Instant.now());
+    }
+
+    private void markProcessingFinished(UUID generationId, String topic, int partition) {
+        processingStartedAt.remove(new PartitionKey(generationId, topic, partition));
+    }
+
+    private record PartitionKey(UUID generationId, String topic, int partition) {
+    }
+
+    public record PartitionRuntimeState(
+            boolean assigned,
+            Instant lastAssignedAt,
+            Instant unassignedAt,
+            Instant processingStartedAt
+    ) {
     }
 }
