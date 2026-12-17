@@ -72,6 +72,10 @@ app:
   kafka:
     health-check-timeout: ${ACCOUNT_STATE_KAFKA_HEALTH_CHECK_TIMEOUT:2s}
     health-check-interval: ${ACCOUNT_STATE_KAFKA_HEALTH_CHECK_INTERVAL:5000}
+    lag:
+      max-records: ${ACCOUNT_STATE_KAFKA_MAX_LAG_RECORDS:1000}
+      check-interval: ${ACCOUNT_STATE_KAFKA_LAG_CHECK_INTERVAL:5000}
+      admin-timeout: ${ACCOUNT_STATE_KAFKA_LAG_ADMIN_TIMEOUT:10s}
     consumer:
       generation-group-prefix: ${ACCOUNT_STATE_GENERATION_CONSUMER_GROUP_PREFIX:account-balance-service}
       assignment-timeout: ${ACCOUNT_STATE_KAFKA_CONSUMER_ASSIGNMENT_TIMEOUT:30s}
