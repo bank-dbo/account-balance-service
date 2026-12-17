@@ -15,6 +15,7 @@ import ru.arman.account.entity.AccountEntity;
 import ru.arman.account.entity.ProjectionControlEntity;
 import ru.arman.account.entity.ProjectionGenerationEntity;
 import ru.arman.account.health.KafkaAvailabilityHealthIndicator;
+import ru.arman.account.messaging.consumer.ProjectionGenerationKafkaContainerManager;
 import ru.arman.account.repository.AccountBalanceRepository;
 import ru.arman.account.repository.AccountRepository;
 import ru.arman.account.repository.AccountRestrictionsRepository;
@@ -39,6 +40,7 @@ public class AccountQueryService {
     private final ProjectionSnapshotManifestRepository snapshotManifestRepository;
     private final ProjectionSnapshotPartitionRepository snapshotPartitionRepository;
     private final KafkaAvailabilityHealthIndicator kafkaAvailabilityHealthIndicator;
+    private final ProjectionGenerationKafkaContainerManager liveContainerManager;
 
     @Transactional(readOnly = true)
     public List<AccountResponse> findAccounts(UUID customerId) {
@@ -101,6 +103,11 @@ public class AccountQueryService {
         if (!"ACTIVE".equals(generation.getStatus()) || !"HEALTHY".equals(generation.getHealthStatus())) {
             throw new ResponseStatusException(
                     HttpStatus.SERVICE_UNAVAILABLE, "Active account projection is degraded or unavailable");
+        }
+        if (!liveContainerManager.isRunning(control.getActiveGenerationId())) {
+            throw new ResponseStatusException(
+                    HttpStatus.SERVICE_UNAVAILABLE,
+                    "Active account projection consumer is not running; projection freshness cannot be guaranteed");
         }
         var request = snapshotRequestRepository.findByGenerationId(control.getActiveGenerationId()).orElse(null);
         boolean synchronizedProjection = request != null && "COMPLETED".equals(request.getStatus());
