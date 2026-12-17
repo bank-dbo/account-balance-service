@@ -74,6 +74,10 @@ This serializes concurrent gRPC and Kafka writes for the same account within one
 
 The lock does not replace version checks; it makes the read-check-write sequence atomic relative to the other projection writers.
 
+For gRPC persistence, the active-generation control row is acquired with a shared pessimistic read lock, not an exclusive write lock. Concurrent point lookups can therefore persist different accounts in parallel. Generation activation and other control-plane transitions acquire an exclusive lock on the same row, so they wait for in-flight gRPC persistence transactions to finish; a lookup that arrives after activation detects the changed generation and returns HTTP 503. The per-account advisory lock still serializes writes for the same account.
+
+Concurrent REST requests for the same account may issue duplicate read-only ABS RPCs before either response is persisted. This is safe because the projection writer serializes the writes by account and applies independent version checks. It may add avoidable ABS load under a burst; cross-instance request coalescing is intentionally not implemented in this phase and should be considered only if production metrics show it is necessary.
+
 The lookup does not write processed-event records and does not advance Kafka offsets, snapshot offsets, partition progress, or catch-up watermarks. The next full Kafka snapshot remains responsible for rebuilding every account in a new projection generation.
 
 The account list endpoint is projection-only; it does not fan out gRPC requests.
