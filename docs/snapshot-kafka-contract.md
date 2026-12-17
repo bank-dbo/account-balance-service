@@ -30,6 +30,20 @@ Do not attempt to repair a partition-count mismatch by manually inserting or del
 
 Because Kafka's key-to-partition mapping can change when the partition count increases, records for one `accountId` may be routed to a different partition after expansion. The full snapshot plus the captured live offsets is what re-establishes a consistent projection; per-account version checks remain mandatory across the transition.
 
+## Kafka retention and recovery window
+
+The live `account-state-updates` topic must retain every event for longer than the maximum planned DBO outage plus the time required to restart consumers and catch up. The retention window is an operational recovery objective, not merely a storage preference. It must also account for incidents in which operators cannot immediately restore the service. ABS must not rely on DBO being continuously available.
+
+The DBO stores a durable next-offset checkpoint per generation and periodically compares it with Kafka's earliest available offset. If the active generation's next offset is older than Kafka's earliest available offset, DBO marks the active projection `DEGRADED`; REST reads fail closed with HTTP 503. DBO must not skip to the earliest retained offset because that would silently omit account changes. Recovery requires a new full snapshot/rebuild. If a building generation loses required live history before catch-up, DBO fails that generation and it must be rebuilt from a fresh snapshot.
+
+The same retention check applies at rebuild readiness: every persisted live next offset must be within the currently retained range and no greater than the current end offset. A generation whose required history has expired cannot be activated.
+
+Snapshot data and control records have a separate lifecycle. The snapshot request has an ABS-provided expiry; if it expires before all snapshot partitions validate, DBO expires/fails that request and does not activate the incomplete generation. The snapshot-data topic must retain records at least until the longest supported snapshot export, DBO restart, resume and validation window has elapsed. The current development compose configuration sets snapshot-data retention to seven days; this is a development default, not a production recovery guarantee. Increase it when the operational recovery window requires more time.
+
+The DLT topic has a separate retention policy. DBO persists the original failed record payload and metadata in PostgreSQL before an incident is considered durably recorded, so DLT topic retention is not the only copy used by the repair workflow. Nevertheless, DLT retention must cover the operational investigation and monitoring window, and PostgreSQL backups must preserve unresolved DLT incidents and their payloads. Do not delete unresolved incident rows or their payloads as a substitute for DLT retention management.
+
+For production, configure and monitor retention explicitly for the live, snapshot-data, snapshot-control and DLT topics. Do not rely on an undocumented broker default. Alert well before the oldest unprocessed offset approaches the topic's earliest retained offset, and maintain sufficient broker disk capacity for the selected retention window.
+
 ## Request
 
 DBO captures the latest offsets of the live, snapshot-data and snapshot-control topics, persists them, starts its three consumers from those offsets, and only then publishes the request.
