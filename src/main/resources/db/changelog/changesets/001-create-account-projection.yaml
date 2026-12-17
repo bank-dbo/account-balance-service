@@ -225,7 +225,7 @@ databaseChangeLog:
             referencedTableName: projection_generation
             referencedColumnNames: generation_id
             constraintName: fk_projection_generation_dlt_failure_generation
-            onDelete: CASCADE
+            onDelete: RESTRICT
         - sql:
             sql: ALTER TABLE projection_generation_dlt_failure ADD CONSTRAINT chk_projection_generation_dlt_failure_partition CHECK (partition_id >= 0)
         - sql:
@@ -303,7 +303,7 @@ databaseChangeLog:
             referencedTableName: projection_generation_dlt_failure
             referencedColumnNames: generation_id, topic, partition_id, record_offset
             constraintName: fk_projection_generation_dlt_repair_failure
-            onDelete: CASCADE
+            onDelete: RESTRICT
         - sql:
             sql: ALTER TABLE projection_generation_dlt_repair ADD CONSTRAINT chk_projection_generation_dlt_repair_partition CHECK (partition_id >= 0)
         - sql:
