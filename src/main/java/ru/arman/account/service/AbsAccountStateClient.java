@@ -4,6 +4,8 @@ import static io.grpc.Status.Code.DEADLINE_EXCEEDED;
 import static io.grpc.Status.Code.NOT_FOUND;
 import static io.grpc.Status.Code.UNAVAILABLE;
 
+import io.grpc.Metadata;
+import io.grpc.stub.MetadataUtils;
 import java.util.UUID;
 import java.util.concurrent.TimeUnit;
 import lombok.RequiredArgsConstructor;
@@ -14,11 +16,17 @@ import org.springframework.web.server.ResponseStatusException;
 import ru.arman.account.grpc.AccountStateLookupServiceGrpc;
 import ru.arman.account.grpc.GetAccountStateRequest;
 import ru.arman.account.grpc.GetAccountStateResponse;
+import ru.arman.account.observability.CorrelationIdProvider;
 
 @Component
 @RequiredArgsConstructor
 public class AbsAccountStateClient {
+
+    private static final Metadata.Key<String> CORRELATION_ID_HEADER =
+            Metadata.Key.of("x-correlation-id", Metadata.ASCII_STRING_MARSHALLER);
+
     private final AccountStateLookupServiceGrpc.AccountStateLookupServiceBlockingStub blockingStub;
+    private final CorrelationIdProvider correlationIdProvider;
 
     @Value("${app.abs.grpc.deadline}")
     private java.time.Duration deadline;
@@ -29,7 +37,16 @@ public class AbsAccountStateClient {
                 .setCustomerId(customerId.toString())
                 .build();
         try {
-            return blockingStub.withDeadlineAfter(deadline.toMillis(), TimeUnit.MILLISECONDS)
+            var callStub = blockingStub;
+            String correlationId = correlationIdProvider.getCurrentCorrelationId();
+            if (correlationId != null && !correlationId.isBlank()) {
+                Metadata metadata = new Metadata();
+                metadata.put(CORRELATION_ID_HEADER, correlationId);
+                callStub = blockingStub.withInterceptors(
+                        MetadataUtils.newAttachHeadersInterceptor(metadata)
+                );
+            }
+            return callStub.withDeadlineAfter(deadline.toMillis(), TimeUnit.MILLISECONDS)
                     .getAccountState(request);
         } catch (io.grpc.StatusRuntimeException exception) {
             if (exception.getStatus().getCode() == NOT_FOUND) {
