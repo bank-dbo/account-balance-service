@@ -74,7 +74,8 @@ public class GrpcAccountProjectionWriter {
         long incomingAccountVersion = state.getAccountVersion();
         if (account.getAccountId() != null && account.isDeleted() && !incomingDeleted
                 && incomingAccountVersion > account.getAccountVersion()) {
-            throw new IllegalArgumentException("ABS cannot resurrect a deleted accountId");
+            throw new ResponseStatusException(
+                    HttpStatus.BAD_GATEWAY, "ABS attempted to resurrect a deleted accountId");
         }
 
         if (newAccountProjection || incomingAccountVersion > account.getAccountVersion()) {
@@ -93,7 +94,8 @@ public class GrpcAccountProjectionWriter {
             account.setAbsUpdatedAt(toInstant(true, state.getOccurredAt()));
         } else if (incomingAccountVersion == account.getAccountVersion()
                 && !sameAccountState(account, state)) {
-            throw new IllegalStateException("Conflicting account payload for the same accountVersion");
+            throw new ResponseStatusException(
+                    HttpStatus.BAD_GATEWAY, "ABS returned conflicting account data for the same accountVersion");
         }
 
         accountRepository.saveAndFlush(account);
@@ -129,7 +131,8 @@ public class GrpcAccountProjectionWriter {
                 && (balance.getCurrentBalance().compareTo(current) != 0
                 || balance.getAvailableBalance().compareTo(available) != 0
                 || balance.getBlockedAmount().compareTo(blocked) != 0)) {
-            throw new IllegalStateException("Conflicting balance payload for the same balanceVersion");
+            throw new ResponseStatusException(
+                    HttpStatus.BAD_GATEWAY, "ABS returned conflicting balance data for the same balanceVersion");
         }
     }
 
@@ -159,8 +162,9 @@ public class GrpcAccountProjectionWriter {
                 && !sameRestrictions(
                         restrictionsRepository.findAllByGenerationIdAndAccountId(generationId, accountId),
                         incoming)) {
-            throw new IllegalStateException(
-                    "Conflicting restrictions payload for the same restrictionsVersion");
+            throw new ResponseStatusException(
+                    HttpStatus.BAD_GATEWAY,
+                    "ABS returned conflicting restrictions for the same restrictionsVersion");
         }
     }
 
