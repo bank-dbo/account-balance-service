@@ -25,6 +25,13 @@ The gRPC deadline bounds only the remote ABS call. The complete REST request als
 
 The DBO Compose service forwards these variables to `account-balance-service`.
 
+## Correlation metadata
+
+For a point lookup initiated by an HTTP request, DBO forwards the request's `X-Correlation-Id` to ABS as the gRPC ASCII metadata key `x-correlation-id`. The value is taken from the current Micrometer Baggage context; DBO does not generate a second ID for the gRPC call. If no correlation ID is present (for example, an internal call without an HTTP request context), the metadata is omitted.
+
+The ABS gRPC server may read this metadata value and include it in its own structured logs. The ABS implementation is external to this repository; this contract documents the DBO-side propagation requirement.
+
+
 ## Authorization and lookup semantics
 
 ABS must verify that the requested account belongs to the supplied customer. It must return gRPC `NOT_FOUND` both when the account does not exist and when it belongs to another customer; it must not disclose whether a foreign account exists.
