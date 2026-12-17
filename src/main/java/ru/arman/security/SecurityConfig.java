@@ -17,7 +17,7 @@ public class SecurityConfig {
                 .authorizeHttpRequests(authorize -> authorize
                         .requestMatchers("/actuator/health/**", "/actuator/info", "/actuator/prometheus").permitAll()
                         .requestMatchers("/internal/api/**").hasAuthority("SCOPE_projection.admin")
-                        .requestMatchers("/api/v1/accounts/**").hasAuthority("SCOPE_account.read")
+                        .requestMatchers("/api/v1/accounts", "/api/v1/accounts/**").hasAuthority("SCOPE_account.read")
                         .anyRequest().authenticated())
                 .oauth2ResourceServer(oauth2 -> oauth2.jwt(Customizer.withDefaults()))
                 .build();
