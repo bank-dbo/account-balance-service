@@ -35,6 +35,7 @@ public class SnapshotControlKafkaContainerManager {
     private final ProjectionGenerationPartitionProgressRepository progressRepository;
     private final String topic;
     private final String groupPrefix;
+    private final Duration assignmentTimeout;
     private final Duration stopTimeout;
     private final ConcurrentMap<UUID, ConcurrentMessageListenerContainer<Object, Object>> containers =
             new ConcurrentHashMap<>();
@@ -46,7 +47,8 @@ public class SnapshotControlKafkaContainerManager {
             ProjectionGenerationPartitionProgressRepository progressRepository,
             @Value("${app.kafka.topics.account-state-snapshot-control:account-state-snapshot-control}") String topic,
             @Value("${app.kafka.consumer.generation-group-prefix:account-balance-service}") String groupPrefix,
-            @Value("${app.kafka.consumer.stop-timeout:30s}") Duration stopTimeout
+            @Value("${app.kafka.consumer.assignment-timeout:30s}") Duration assignmentTimeout,
+            @Value("${app.kafka.consumer.stop-timeout:10s}") Duration stopTimeout
     ) {
         this.consumerFactory = consumerFactory;
         this.errorHandler = errorHandler;
@@ -54,6 +56,7 @@ public class SnapshotControlKafkaContainerManager {
         this.progressRepository = progressRepository;
         this.topic = topic;
         this.groupPrefix = groupPrefix;
+        this.assignmentTimeout = assignmentTimeout;
         this.stopTimeout = stopTimeout;
     }
 
@@ -109,7 +112,7 @@ public class SnapshotControlKafkaContainerManager {
             container.setBeanName("snapshot-control-" + generationId);
             container.start();
             try {
-                if (!assigned.await(stopTimeout.toMillis(), TimeUnit.MILLISECONDS)) {
+                if (!assigned.await(assignmentTimeout.toMillis(), TimeUnit.MILLISECONDS)) {
                     stopAndWait(generationId, container);
                     throw new IllegalStateException("Timed out waiting for snapshot-control partition assignment for "
                             + generationId);
