@@ -130,6 +130,7 @@ public class ProjectionLagMonitor {
         long observedTotalLag;
         long maxPartitionLag;
         Set<Integer> stalledPartitions;
+        boolean consumerRetrying;
 
         try {
             generationId = controlRepository.findById(CONTROL_KEY)
@@ -216,6 +217,7 @@ public class ProjectionLagMonitor {
             Instant progressDeadline = now.minus(consumerStallTimeout);
             Instant processingDeadline = now.minus(consumerProcessingTimeout);
             stalledPartitions = new HashSet<>();
+            consumerRetrying = false;
             for (var progress : progressRows) {
                 int partitionId = progress.getId().getPartitionId();
                 if (lagByPartition.get(partitionId) == 0L) {
@@ -237,6 +239,7 @@ public class ProjectionLagMonitor {
                 // handler's backoff policy. That intentional retry interval is not a
                 // consumer stall; DLT/health handling owns its eventual outcome.
                 if (runtime.retrying()) {
+                    consumerRetrying = true;
                     continue;
                 }
 
@@ -274,7 +277,8 @@ public class ProjectionLagMonitor {
                 + ", totalLag=" + observedTotalLag + ", stalledPartitions=" + stalledPartitions;
         try {
             lagHealthService.updateLagHealth(
-                    generationId, maxPartitionLag, maxAllowedLag, !stalledPartitions.isEmpty(), details);
+                    generationId, maxPartitionLag, maxAllowedLag, !stalledPartitions.isEmpty(),
+                    consumerRetrying, details);
             markMeasurementAvailable(generationId);
         } catch (Exception exception) {
             markMeasurementUnavailable("lag health state could not be reconciled with the latest measurement");
