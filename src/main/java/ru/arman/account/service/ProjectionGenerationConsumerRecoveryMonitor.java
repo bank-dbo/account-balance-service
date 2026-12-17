@@ -7,6 +7,7 @@ import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Component;
 import ru.arman.account.entity.ProjectionControlEntity;
 import ru.arman.account.messaging.consumer.ProjectionGenerationKafkaContainerManager;
+import ru.arman.account.health.KafkaAvailabilityHealthIndicator;
 import ru.arman.account.repository.ProjectionControlRepository;
 import ru.arman.account.repository.ProjectionGenerationRepository;
 
@@ -20,12 +21,16 @@ public class ProjectionGenerationConsumerRecoveryMonitor {
     private final ProjectionControlRepository controlRepository;
     private final ProjectionGenerationRepository generationRepository;
     private final ProjectionGenerationKafkaContainerManager containerManager;
+    private final KafkaAvailabilityHealthIndicator kafkaAvailabilityHealthIndicator;
 
     @Scheduled(
             initialDelayString = "${app.kafka.consumer-recovery-initial-delay:10000}",
             fixedDelayString = "${app.kafka.consumer-recovery-interval:10000}"
     )
     public void recoverProjectionConsumers() {
+        if (!kafkaAvailabilityHealthIndicator.isAvailable()) {
+            return;
+        }
         // Use the same monitor as activation/abort so a stale control-row read
         // cannot restart the old generation after a concurrent generation switch.
         synchronized (containerManager) {
