@@ -48,7 +48,7 @@ public class GrpcAccountProjectionWriter {
     ) {
         validate(state, requestedAccountId, requestedCustomerId);
 
-        ProjectionControlEntity control = projectionControlRepository.findByControlKeyForUpdate(CONTROL_KEY)
+        ProjectionControlEntity control = projectionControlRepository.findByControlKeyForShare(CONTROL_KEY)
                 .orElseThrow(() -> new ResponseStatusException(
                         HttpStatus.SERVICE_UNAVAILABLE, "Projection control is unavailable"));
         if (!generationId.equals(control.getActiveGenerationId())) {
