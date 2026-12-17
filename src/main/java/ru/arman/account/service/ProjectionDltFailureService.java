@@ -31,6 +31,7 @@ public class ProjectionDltFailureService {
     private static final String DEGRADED = "DEGRADED";
     private static final String DLT_HEALTH_REASON_PREFIX = "DLT:";
 
+    private final PostgresLockTimeoutConfigurer lockTimeoutConfigurer;
     private final ProjectionGenerationDltFailureRepository failureRepository;
     private final ProjectionGenerationRepository generationRepository;
     private final ProjectionPartitionCheckpointGuard checkpointGuard;
@@ -46,6 +47,7 @@ public class ProjectionDltFailureService {
             throw new IllegalArgumentException("Generation, Kafka record and exception are required");
         }
 
+        lockTimeoutConfigurer.apply();
         ProjectionGenerationEntity generation = generationRepository.findByIdForUpdate(generationId)
                 .orElseThrow(() -> new IllegalStateException(
                         "Projection generation does not exist: " + generationId));
