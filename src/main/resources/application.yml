@@ -57,6 +57,7 @@ app:
       port: ${ABS_GRPC_PORT:9090}
       plaintext: ${ABS_GRPC_PLAINTEXT:true}
       deadline: ${ABS_GRPC_DEADLINE:2s}
+      max-concurrent-calls: ${ABS_GRPC_MAX_CONCURRENT_CALLS:50}
   kafka:
     consumer:
       generation-group-prefix: ${ACCOUNT_STATE_GENERATION_CONSUMER_GROUP_PREFIX:account-balance-service}
