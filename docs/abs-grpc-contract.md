@@ -63,7 +63,16 @@ A deleted account is returned as a tombstone while ABS retains the account ident
 
 DBO validates the response, checks the customer ID against the JWT claim, then upserts account, balance and restrictions into the active projection in one PostgreSQL transaction. Version checks are independent: older domains are ignored, same-version/different-payload responses are consistency conflicts, and higher versions replace the corresponding projection state.
 
-The write uses the same per-account PostgreSQL transaction advisory lock as the Kafka projection consumer. This prevents a point lookup and a live Kafka event for the same account from racing and overwriting a newer state.
+The write uses the same per-account PostgreSQL transaction advisory lock as all live Kafka projection handlers. The lock key is derived from `generationId + accountId` and is held until the surrounding database transaction commits or rolls back. Each writer acquires the lock before reading the current account row and its versioned projections.
+
+This serializes concurrent gRPC and Kafka writes for the same account within one projection generation. Version checks are performed after acquiring the lock and reading the latest committed state:
+
+- If gRPC writes balance version 10 first, a subsequent Kafka event with version 11 replaces it.
+- If Kafka writes version 11 first, a subsequent gRPC response with version 10 is ignored for the balance domain.
+- Account, balance, and restrictions versions are compared independently. A response may update one domain while being stale in another.
+- Different accounts and different projection generations use different locks and can be processed concurrently.
+
+The lock does not replace version checks; it makes the read-check-write sequence atomic relative to the other projection writers.
 
 The lookup does not write processed-event records and does not advance Kafka offsets, snapshot offsets, partition progress, or catch-up watermarks. The next full Kafka snapshot remains responsible for rebuilding every account in a new projection generation.
 
