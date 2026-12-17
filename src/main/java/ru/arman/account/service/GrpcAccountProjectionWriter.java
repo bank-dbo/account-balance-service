@@ -9,6 +9,7 @@ import java.util.Objects;
 import java.util.Set;
 import java.util.UUID;
 import lombok.RequiredArgsConstructor;
+import org.springframework.dao.PessimisticLockingFailureException;
 import org.springframework.http.HttpStatus;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Service;
@@ -33,6 +34,7 @@ public class GrpcAccountProjectionWriter {
     private static final String CONTROL_KEY = "ACCOUNT_STATE";
 
     private final JdbcTemplate jdbcTemplate;
+    private final PostgresLockTimeoutConfigurer lockTimeoutConfigurer;
     private final AccountRepository accountRepository;
     private final AccountBalanceRepository balanceRepository;
     private final AccountRestrictionsRepository restrictionsRepository;
@@ -46,7 +48,9 @@ public class GrpcAccountProjectionWriter {
             UUID requestedCustomerId,
             GetAccountStateResponse state
     ) {
-        validate(state, requestedAccountId, requestedCustomerId);
+        lockTimeoutConfigurer.apply();
+        try {
+            validate(state, requestedAccountId, requestedCustomerId);
 
         ProjectionControlEntity control = projectionControlRepository.findByControlKeyForShare(CONTROL_KEY)
                 .orElseThrow(() -> new ResponseStatusException(
@@ -117,7 +121,14 @@ public class GrpcAccountProjectionWriter {
 
         applyBalance(generationId, requestedAccountId, state);
         applyRestrictions(generationId, requestedAccountId, account, state, newAccountProjection);
-        accountRepository.save(account);
+            accountRepository.save(account);
+        } catch (PessimisticLockingFailureException exception) {
+            throw new ResponseStatusException(
+                    HttpStatus.SERVICE_UNAVAILABLE,
+                    "Account projection is busy; retry the request",
+                    exception
+            );
+        }
     }
 
     private void applyBalance(UUID generationId, UUID accountId, GetAccountStateResponse state) {
