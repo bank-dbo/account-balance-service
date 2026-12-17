@@ -87,8 +87,9 @@ Common overrides:
 - `ACCOUNT_STATE_SNAPSHOT_CONTROL_TOPIC`
 - `ACCOUNT_STATE_SNAPSHOT_RESPONSE_TIMEOUT` (default `2m`) and `ACCOUNT_STATE_SNAPSHOT_RESPONSE_CHECK_INTERVAL` (default `30000` ms)
 - `ACCOUNT_STATE_SNAPSHOT_VALIDATION_CHECK_INTERVAL` (default `1000` ms)
+- `ACCOUNT_STATE_KAFKA_HEALTH_CHECK_TIMEOUT` (default `2s`) and `ACCOUNT_STATE_KAFKA_HEALTH_CHECK_INTERVAL` (default `5000` ms)
 
-The service listens on port `8282`. Actuator exposes health, info and Prometheus metrics. The readiness health group includes the active projection: readiness remains HTTP 503 until the active live Kafka consumer is running and the initial snapshot has been fully validated. An unresolved DLT failure or another projection degradation also marks the active generation `DEGRADED` and returns HTTP 503. Liveness remains independent, so the process is not restarted solely because projection data is degraded.
+The service listens on port `8282`. Actuator exposes health, info and Prometheus metrics. Readiness includes both the active projection and Kafka broker connectivity. If Kafka is unavailable, readiness returns HTTP 503 and REST account reads also return HTTP 503 because projection freshness can no longer be guaranteed. A cached connectivity check runs every five seconds with a two-second timeout; the request path does not make a network call to Kafka. Liveness remains independent, so the process is not restarted solely because Kafka is temporarily unavailable. Kafka consumers remain running and rely on the Kafka client reconnect loop; after reconnection they resume from durable PostgreSQL progress.
 
 ## Data ownership and correctness
 
