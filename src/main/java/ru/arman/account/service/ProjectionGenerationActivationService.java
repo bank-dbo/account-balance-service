@@ -7,6 +7,8 @@ import org.springframework.stereotype.Service;
 import ru.arman.account.entity.ProjectionControlEntity;
 import ru.arman.account.entity.ProjectionGenerationEntity;
 import ru.arman.account.messaging.consumer.ProjectionGenerationKafkaContainerManager;
+import ru.arman.account.messaging.consumer.SnapshotControlKafkaContainerManager;
+import ru.arman.account.messaging.consumer.SnapshotDataKafkaContainerManager;
 import ru.arman.account.repository.ProjectionControlRepository;
 import ru.arman.account.repository.ProjectionGenerationRepository;
 
@@ -19,6 +21,8 @@ public class ProjectionGenerationActivationService {
     private final ProjectionControlRepository controlRepository;
     private final ProjectionGenerationRepository generationRepository;
     private final ProjectionGenerationKafkaContainerManager containerManager;
+    private final SnapshotControlKafkaContainerManager snapshotControlContainerManager;
+    private final SnapshotDataKafkaContainerManager snapshotDataContainerManager;
     private final ProjectionGenerationActivationPersistenceService persistenceService;
 
     public ProjectionGenerationActivationPersistenceService.ActivationResult activate(UUID buildingGenerationId) {
@@ -49,15 +53,22 @@ public class ProjectionGenerationActivationService {
             throw new IllegalStateException("Requested generation is not the current building generation");
         }
 
-        boolean previousActiveWasCompleted = containerManager.isRunning(activeGenerationId);
+        boolean previousActiveWasRunning = containerManager.isRunning(activeGenerationId);
         try {
-            // stop() waits for listener shutdown; in-flight records finish before the database comparison.
-            // Kafka retains newly published records while both consumer groups are stopped.
+            // Stop both live consumers and wait for in-flight records before the final offset comparison.
             containerManager.stop(activeGenerationId);
             containerManager.stop(buildingGenerationId);
 
+            // The building snapshot has already been validated; its snapshot consumers are no longer needed.
+            snapshotControlContainerManager.stop(buildingGenerationId);
+            snapshotDataContainerManager.stop(buildingGenerationId);
+
             ProjectionGenerationActivationPersistenceService.ActivationResult result =
                     persistenceService.activate(buildingGenerationId);
+
+            // The previous generation is retired, so any leftover initial-snapshot consumers are obsolete.
+            snapshotControlContainerManager.stop(activeGenerationId);
+            snapshotDataContainerManager.stop(activeGenerationId);
 
             // Recreate B as the active-role consumer. Its generation-specific group offsets are retained.
             containerManager.start(result.activeGenerationId(), false);
@@ -65,7 +76,7 @@ public class ProjectionGenerationActivationService {
                     result.activeGenerationId(), result.previousGenerationId());
             return result;
         } catch (RuntimeException exception) {
-            restoreContainersAfterFailure(activeGenerationId, buildingGenerationId, previousActiveWasCompleted);
+            restoreContainersAfterFailure(activeGenerationId, buildingGenerationId, previousActiveWasRunning);
             throw exception;
         }
     }
@@ -83,10 +94,12 @@ public class ProjectionGenerationActivationService {
         if (attemptedBuildingId.equals(committedActiveId)) {
             // The database switch committed; never resume the retired generation.
             containerManager.start(committedActiveId, false);
+            snapshotControlContainerManager.stop(committedActiveId);
+            snapshotDataContainerManager.stop(committedActiveId);
             return;
         }
 
-        if (previousActiveWasCompleted) {
+        if (previousActiveWasRunning) {
             containerManager.start(previousActiveId, false);
         }
         if (attemptedBuildingId.equals(committedBuildingId)) {
