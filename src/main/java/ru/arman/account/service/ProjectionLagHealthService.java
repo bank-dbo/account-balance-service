@@ -31,6 +31,7 @@ public class ProjectionLagHealthService {
             long maxLag,
             long maxAllowedLag,
             boolean consumerStalled,
+            boolean consumerRetrying,
             String details
     ) {
         lockTimeoutConfigurer.apply();
@@ -69,7 +70,7 @@ public class ProjectionLagHealthService {
 
         // Clear only a degradation owned by this monitor. Integrity and DLT incidents
         // must remain degraded until their own recovery procedures complete.
-        if (DEGRADED.equals(generation.getHealthStatus()) && monitorOwnedDegradation
+        if (!consumerRetrying && DEGRADED.equals(generation.getHealthStatus()) && monitorOwnedDegradation
                 && dltFailureRepository.countByIdGenerationIdAndStatus(expectedGenerationId, "UNRESOLVED") == 0) {
             generation.setHealthStatus(HEALTHY);
             generation.setHealthReason(null);
