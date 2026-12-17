@@ -19,7 +19,7 @@ The endpoint and outbound concurrency are configured through environment variabl
 - `ABS_GRPC_PORT` — ABS gRPC port (default: `9090`).
 - `ABS_GRPC_PLAINTEXT` — use plaintext transport (default: `true` for local development; set to `false` when ABS is exposed with TLS).
 - `ABS_GRPC_DEADLINE` — per-call deadline (default: `2s`).
-- `ABS_GRPC_MAX_CONCURRENT_CALLS` — maximum number of simultaneous in-flight ABS point lookups per DBO service instance (default: `50`). Calls arriving after this limit is reached are rejected immediately with HTTP `503`; they do not wait in an unbounded queue.
+- `ABS_GRPC_MAX_CONCURRENT_CALLS` — maximum number of simultaneous ABS-backed point lookup flows (RPC plus projection persistence) per DBO service instance (default: `5`). Calls arriving after this limit is reached are rejected immediately with HTTP `503`; they do not wait in an unbounded queue.
 
 The gRPC deadline bounds only the remote ABS call. The complete REST request also includes projection reads and, on a cache miss, a PostgreSQL write. REST clients should allow more than the gRPC deadline (a starting value of `5s` is reasonable, then tune from observed latency). The service uses Spring graceful shutdown with a `10s` drain window; the ABS channel is closed after the web server has stopped accepting requests and drained active requests.
 
@@ -58,7 +58,7 @@ A deleted account is returned as a tombstone while ABS retains the account ident
 - Other unexpected gRPC failures are mapped by DBO to HTTP 502.
 - Invalid ABS payloads (including malformed or out-of-range Protobuf timestamps), same-version/different-payload conflicts, an ownership mismatch between the response and an existing local account row, and attempts to resurrect a deleted account are treated as upstream contract violations and return HTTP 502. The response is not persisted.
 - DBO performs one bounded gRPC call per REST request, using the configured deadline. It does not run an automatic in-request retry loop. This keeps request latency bounded and leaves retry timing to the REST caller.
-- A process-local semaphore limits simultaneous outbound ABS calls to `ABS_GRPC_MAX_CONCURRENT_CALLS`. If all permits are occupied, DBO immediately returns HTTP `503` without opening another RPC. The permit is always released after success or failure. This is a per-instance bulkhead, not a global cluster-wide limit; set the value according to the ABS capacity allocated to each DBO replica.
+- A process-local semaphore limits simultaneous outbound ABS calls to `ABS_GRPC_MAX_CONCURRENT_CALLS`. If all permits are occupied, DBO immediately returns HTTP `503` without opening another RPC. The permit is always released after success or failure. This is a per-instance bulkhead, not a global cluster-wide limit; the default of 5 leaves room in the default 10-connection Hikari pool for Kafka projection consumers and control-plane operations. Tune both values together for the actual deployment.
 - The projection write is one PostgreSQL transaction. If validation or persistence fails, the transaction is rolled back; no partial account, balance, or restrictions state is committed.
 - A repeated REST request is safe: the independent account, balance, and restrictions versions prevent older data from replacing newer projection state, and same-version payload conflicts are rejected.
 
