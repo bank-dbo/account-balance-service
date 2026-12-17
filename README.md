@@ -62,9 +62,11 @@ There is no ABS cutover-barrier RPC in this design. The generation overlap and f
 
 ## Distributed tracing and request correlation
 
-The service exports OpenTelemetry traces to the Tempo OTLP HTTP endpoint configured by `MANAGEMENT_OPENTELEMETRY_TRACING_EXPORT_OTLP_ENDPOINT` (Docker Compose uses `http://tempo:4318/v1/traces`). Trace sampling is set to 100% in the local DBO environment.
+The service uses the same Micrometer Tracing and OpenTelemetry approach as `customer-profile-service`. It exports traces to the Tempo OTLP HTTP endpoint configured by `MANAGEMENT_OPENTELEMETRY_TRACING_EXPORT_OTLP_ENDPOINT` (Docker Compose uses `http://tempo:4318/v1/traces`). Trace sampling is set to 100% in the local DBO environment; OTLP metrics export remains disabled because Prometheus scrapes the Actuator endpoint.
 
-API Gateway creates or validates the `X-Correlation-Id` request header, forwards it to downstream services and returns it in the response. Account Balance Service validates the same header, places it in Micrometer tracing baggage for the request scope, and returns it in the response. HTTP access logs include the normalized route, status, duration, `trace_id`, `span_id` and `correlation_id`. W3C trace context is propagated independently of the correlation ID and is used to connect Gateway and Account Balance spans in Tempo.
+API Gateway creates or validates the `X-Correlation-Id` request header, forwards it to downstream services and returns it in the response. Account Balance Service validates the same header, reuses an existing baggage value when present, otherwise generates a UUID, and places it in Micrometer tracing baggage for the request scope. The `correlationId` baggage field is also correlated into MDC. W3C trace context is propagated independently of the business correlation ID.
+
+HTTP access logs use the same structured fields as `customer-profile-service`: normalized route, status, duration, `trace_id`, `span_id`, `correlation_id` and `error_type`. Spring Kafka observations are enabled for producer sends and for all managed live, snapshot-data and snapshot-control listener containers, with the shared Micrometer `ObservationRegistry`; this allows trace context to flow through Kafka headers. JDBC calls are instrumented using the same datasource Micrometer/OpenTelemetry libraries as `customer-profile-service`. HTTP server request histograms are enabled for Prometheus.
 
 ## REST API
 
