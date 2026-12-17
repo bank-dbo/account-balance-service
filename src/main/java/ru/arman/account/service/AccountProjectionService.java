@@ -33,6 +33,7 @@ public class AccountProjectionService {
     private static final String CONTROL_KEY = "ACCOUNT_STATE";
 
     private final JdbcTemplate jdbcTemplate;
+    private final PostgresLockTimeoutConfigurer lockTimeoutConfigurer;
     private final AccountRepository accountRepository;
     private final AccountBalanceRepository balanceRepository;
     private final AccountRestrictionsRepository restrictionsRepository;
@@ -66,6 +67,7 @@ public class AccountProjectionService {
 
     private void applyAccountSnapshotInternal(
             AccountSnapshotEvent event, UUID generationId, KafkaPosition kafkaPosition) {
+        lockTimeoutConfigurer.apply();
         validateAccountEvent(event);
         requireGenerationId(generationId);
 
@@ -133,6 +135,7 @@ public class AccountProjectionService {
 
     private void applyBalanceSnapshotInternal(
             AccountBalanceSnapshotEvent event, UUID generationId, KafkaPosition kafkaPosition) {
+        lockTimeoutConfigurer.apply();
         validateBalanceEvent(event);
         requireGenerationId(generationId);
 
@@ -184,6 +187,7 @@ public class AccountProjectionService {
             int partition,
             long offset
     ) {
+        lockTimeoutConfigurer.apply();
         validateRestrictionsEvent(event);
         requireGenerationId(generationId);
         KafkaPosition position = new KafkaPosition(topic, partition, offset);
@@ -285,6 +289,7 @@ public class AccountProjectionService {
             int partition,
             long offset
     ) {
+        lockTimeoutConfigurer.apply();
         validateAccountStateSnapshot(event);
         requireGenerationId(generationId);
         KafkaPosition position = new KafkaPosition(topic, partition, offset);
@@ -493,6 +498,7 @@ public class AccountProjectionService {
 
     @Transactional
     public void advanceControlEventProgress(UUID generationId, String topic, int partition, long offset) {
+        lockTimeoutConfigurer.apply();
         requireGenerationId(generationId);
         advanceProgress(generationId, new KafkaPosition(topic, partition, offset));
     }
