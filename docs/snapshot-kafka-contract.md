@@ -198,3 +198,12 @@ If the live topic gains or loses partitions while a generation is being built, o
 The active generation is not silently adapted to the new partition layout either. Its consistency monitor marks it `DEGRADED`; REST reads return HTTP 503 because the DBO projection can no longer prove that it has consumed every account event in order. This remains true even if the building generation is discarded. Once the Kafka topic topology is stable, recovery requires starting a new full snapshot generation and allowing it to catch up against the current partition layout.
 
 A transient Kafka metadata or offset-query failure is not interpreted as a topology change. The monitor retries transient failures; only confirmed metadata mismatches or invalid durable offsets fail/degrade a generation.
+
+
+## Kafka consumer startup and graceful shutdown
+
+Kafka container assignment and shutdown use separate timeouts. The default partition-assignment timeout is 30 seconds; the default per-container stop timeout is 10 seconds. This avoids shortening startup tolerance just to make shutdown bounded.
+
+The live projection, snapshot-control, and snapshot-data container managers stop their managed containers during application destruction. Because shutdown is sequential across managers and may include both active and building generations, the Compose service uses a 90-second `stop_grace_period`. Spring's graceful web shutdown phase remains 10 seconds; the longer container grace period gives the Kafka listener containers time to finish their current listener invocation and stop before Docker sends SIGKILL.
+
+Environment overrides: `ACCOUNT_STATE_KAFKA_CONSUMER_ASSIGNMENT_TIMEOUT` and `ACCOUNT_STATE_KAFKA_CONSUMER_STOP_TIMEOUT`. Keep the Docker `stop_grace_period` comfortably above the worst-case cumulative stop time across all running listener containers.
