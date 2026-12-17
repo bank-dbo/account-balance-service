@@ -59,4 +59,10 @@ If the account is already present locally (including a deleted tombstone or a ro
 - `401` — missing/invalid authentication.
 - `403` — authenticated token lacks a valid `customerId` claim.
 - `404` — account absent, foreign, or balance projection absent.
-- `503` — active projection is not synchronized, its generation is degraded/unavailable, or (after the planned gRPC fallback is implemented) ABS is unavailable.
+- `503` — active projection is not synchronized or is degraded/unavailable; ABS is unavailable or the configured outbound gRPC concurrency limit is exhausted.
+
+## Request timeout and shutdown behavior
+
+A point lookup may wait up to the configured ABS gRPC deadline (default `2s`) and then perform a PostgreSQL projection write. REST clients should therefore use an HTTP response timeout greater than the gRPC deadline; `5s` or more is a reasonable starting value, subject to measured database latency. The gRPC deadline bounds only the outbound ABS call, not the complete REST request. The service does not impose a separate hard timeout on all REST processing.
+
+The embedded web server uses graceful shutdown. On `SIGTERM`, it stops accepting new requests and waits up to `spring.lifecycle.timeout-per-shutdown-phase` (configured to `10s`) for active requests to finish. The ABS gRPC channel is closed during Spring bean destruction after the web server has drained requests.
