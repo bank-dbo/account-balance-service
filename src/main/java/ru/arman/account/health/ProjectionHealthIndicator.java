@@ -13,6 +13,7 @@ import ru.arman.account.repository.ProjectionGenerationRepository;
 import ru.arman.account.repository.ProjectionSnapshotManifestRepository;
 import ru.arman.account.repository.ProjectionSnapshotPartitionRepository;
 import ru.arman.account.repository.ProjectionSnapshotRequestRepository;
+import ru.arman.account.service.ProjectionLagMonitor;
 
 @Component("projectionHealthIndicator")
 @RequiredArgsConstructor
@@ -26,6 +27,7 @@ public class ProjectionHealthIndicator implements HealthIndicator {
     private final ProjectionControlRepository controlRepository;
     private final ProjectionGenerationRepository generationRepository;
     private final ProjectionGenerationKafkaContainerManager liveContainerManager;
+    private final ProjectionLagMonitor projectionLagMonitor;
     private final ProjectionSnapshotRequestRepository snapshotRequestRepository;
     private final ProjectionSnapshotManifestRepository snapshotManifestRepository;
     private final ProjectionSnapshotPartitionRepository snapshotPartitionRepository;
@@ -64,6 +66,13 @@ public class ProjectionHealthIndicator implements HealthIndicator {
             return Health.status("DEGRADED")
                     .withDetail("generationId", generationId)
                     .withDetail("reason", "Active projection live Kafka consumer is not running")
+                    .build();
+        }
+
+        if (!projectionLagMonitor.isMeasurementFresh()) {
+            return Health.status("DEGRADED")
+                    .withDetail("generationId", generationId)
+                    .withDetail("reason", "Active projection Kafka lag measurement is unavailable or stale")
                     .build();
         }
 
