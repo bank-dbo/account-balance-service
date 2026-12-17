@@ -1,5 +1,7 @@
 package ru.arman.account.messaging.consumer;
 
+import io.micrometer.observation.ObservationRegistry;
+
 import com.fasterxml.jackson.databind.JsonNode;
 import jakarta.annotation.PreDestroy;
 import java.time.Duration;
@@ -33,6 +35,7 @@ import org.springframework.transaction.annotation.Transactional;
 @Component
 public class ProjectionGenerationKafkaContainerManager {
     private final ConsumerFactory<Object, Object> consumerFactory;
+    private final ObservationRegistry observationRegistry;
     private final ProjectionDltErrorHandlerFactory dltErrorHandlerFactory;
     private final AccountProjectionEventConsumer eventConsumer;
     private final ProjectionGenerationPartitionProgressRepository progressRepository;
@@ -52,6 +55,7 @@ public class ProjectionGenerationKafkaContainerManager {
 
     public ProjectionGenerationKafkaContainerManager(
             ConsumerFactory<Object, Object> consumerFactory,
+            ObservationRegistry observationRegistry,
             ProjectionDltErrorHandlerFactory dltErrorHandlerFactory,
             AccountProjectionEventConsumer eventConsumer,
             ProjectionGenerationPartitionProgressRepository progressRepository,
@@ -63,6 +67,7 @@ public class ProjectionGenerationKafkaContainerManager {
             @Value("${app.kafka.consumer.stop-timeout:10s}") Duration stopTimeout
     ) {
         this.consumerFactory = consumerFactory;
+        this.observationRegistry = observationRegistry;
         this.dltErrorHandlerFactory = dltErrorHandlerFactory;
         this.eventConsumer = eventConsumer;
         this.progressRepository = progressRepository;
@@ -104,6 +109,8 @@ public class ProjectionGenerationKafkaContainerManager {
             }
 
             ContainerProperties properties = new ContainerProperties(topic);
+            properties.setObservationRegistry(observationRegistry);
+            properties.setObservationEnabled(true);
             properties.setGroupId(groupId);
             properties.setAckMode(ContainerProperties.AckMode.RECORD);
             // Persist consumer positions after an empty poll so trailing Kafka offset gaps do not block catch-up.
