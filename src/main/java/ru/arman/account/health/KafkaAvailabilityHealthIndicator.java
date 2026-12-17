@@ -55,6 +55,10 @@ public class KafkaAvailabilityHealthIndicator implements HealthIndicator {
         }
     }
 
+    public boolean isAvailable() {
+        return available;
+    }
+
     public void assertAvailable() {
         if (!available) {
             throw new ResponseStatusException(
