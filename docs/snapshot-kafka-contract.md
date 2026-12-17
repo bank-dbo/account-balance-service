@@ -244,3 +244,12 @@ The lag monitor exports two additional metrics:
 Grafana alerts when measurement availability is `0` or the last successful measurement is older than 30 seconds. The alert is independent of projection health: a monitoring failure alone does not set the active generation to `DEGRADED` or restore it to `HEALTHY`. The existing Kafka availability and topic-integrity monitors remain responsible for their respective health decisions. If the service itself is unreachable, the separate service-down alert applies.
 
 The lag value is calculated from Kafka offsets, not from a count of application events. Kafka offsets can contain gaps (for example, due to compaction or transactional records), so `endOffset - nextOffsetToProcess` is an offset distance and an operational approximation of backlog, not a guaranteed exact count of user-visible records or a time-based freshness SLA.
+
+
+### Consumer stalled-progress detection
+
+In addition to the per-partition offset-lag threshold, the active projection monitor detects a consumer that has stopped making durable progress. For each partition with a positive lag (`endOffset > nextOffsetToProcess`), it compares the `updated_at` timestamp of the PostgreSQL partition checkpoint with the configured stall timeout. If the checkpoint has not advanced within `ACCOUNT_STATE_KAFKA_CONSUMER_STALL_TIMEOUT` (default `30s`), the partition is considered stalled and the active generation is marked `DEGRADED` with reason prefix `KAFKA_CONSUMER_STALLED:`. REST reads return HTTP 503.
+
+A partition with zero lag is not stalled merely because it has been idle; its consumer may be healthy and have no work to process. The idle-position listener continues to persist the consumer's actual Kafka position during empty polls, so a healthy idle consumer keeps its checkpoint timestamp current. A failed/retrying record cannot advance the checkpoint because the partition checkpoint guard blocks idle-position updates while processing is failed or an unresolved DLT record exists.
+
+The monitor clears only its own `KAFKA_CONSUMER_STALLED:` or `KAFKA_LAG:` degradation after the pending offsets are within the configured lag threshold and no unresolved DLT incidents remain. It does not overwrite DLT or independent integrity degradation reasons. The `account_balance_kafka_consumer_stalled_partitions` metric reports the current number of stalled active partitions. Configure the timeout with `ACCOUNT_STATE_KAFKA_CONSUMER_STALL_TIMEOUT`; the default is 30 seconds.
