@@ -24,6 +24,7 @@ public class ProjectionGenerationActivationService {
     private final SnapshotControlKafkaContainerManager snapshotControlContainerManager;
     private final SnapshotDataKafkaContainerManager snapshotDataContainerManager;
     private final ProjectionGenerationActivationPersistenceService persistenceService;
+    private final ProjectionCatchUpService catchUpService;
 
     public ProjectionGenerationActivationPersistenceService.ActivationResult activate(UUID buildingGenerationId) {
         synchronized (containerManager) {
@@ -62,6 +63,14 @@ public class ProjectionGenerationActivationService {
             // The building snapshot has already been validated; its snapshot consumers are no longer needed.
             snapshotControlContainerManager.stop(buildingGenerationId);
             snapshotDataContainerManager.stop(buildingGenerationId);
+
+            // Re-check the real Kafka topic topology and durable offsets after consumers have stopped.
+            // This closes the race between the periodic catch-up monitor and the cutover operation.
+            ProjectionCatchUpService.CatchUpCheckResult finalCatchUp = catchUpService.check(buildingGenerationId);
+            if (!finalCatchUp.caughtUpToObservedEndOffsets()) {
+                throw new IllegalStateException("Building generation is no longer caught up at cutover: "
+                        + finalCatchUp.lagByPartition());
+            }
 
             ProjectionGenerationActivationPersistenceService.ActivationResult result =
                     persistenceService.activate(buildingGenerationId);
