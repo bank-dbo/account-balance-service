@@ -14,6 +14,7 @@ import ru.arman.account.entity.AccountBalanceEntity;
 import ru.arman.account.entity.AccountEntity;
 import ru.arman.account.entity.ProjectionControlEntity;
 import ru.arman.account.entity.ProjectionGenerationEntity;
+import ru.arman.account.health.KafkaAvailabilityHealthIndicator;
 import ru.arman.account.repository.AccountBalanceRepository;
 import ru.arman.account.repository.AccountRepository;
 import ru.arman.account.repository.AccountRestrictionsRepository;
@@ -37,6 +38,7 @@ public class AccountQueryService {
     private final ProjectionSnapshotRequestRepository snapshotRequestRepository;
     private final ProjectionSnapshotManifestRepository snapshotManifestRepository;
     private final ProjectionSnapshotPartitionRepository snapshotPartitionRepository;
+    private final KafkaAvailabilityHealthIndicator kafkaAvailabilityHealthIndicator;
 
     @Transactional(readOnly = true)
     public List<AccountResponse> findAccounts(UUID customerId) {
@@ -87,6 +89,7 @@ public class AccountQueryService {
     }
 
     private UUID activeGenerationId() {
+        kafkaAvailabilityHealthIndicator.assertAvailable();
         ProjectionControlEntity control = projectionControlRepository.findById(CONTROL_KEY)
                 .orElseThrow(() -> new IllegalStateException("Projection control record was not initialized"));
         if (control.getActiveGenerationId() == null) {
