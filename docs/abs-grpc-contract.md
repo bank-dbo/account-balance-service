@@ -21,6 +21,8 @@ The endpoint and outbound concurrency are configured through environment variabl
 - `ABS_GRPC_DEADLINE` — per-call deadline (default: `2s`).
 - `ABS_GRPC_MAX_CONCURRENT_CALLS` — maximum number of simultaneous in-flight ABS point lookups per DBO service instance (default: `50`). Calls arriving after this limit is reached are rejected immediately with HTTP `503`; they do not wait in an unbounded queue.
 
+The gRPC deadline bounds only the remote ABS call. The complete REST request also includes projection reads and, on a cache miss, a PostgreSQL write. REST clients should allow more than the gRPC deadline (a starting value of `5s` is reasonable, then tune from observed latency). The service uses Spring graceful shutdown with a `10s` drain window; the ABS channel is closed after the web server has stopped accepting requests and drained active requests.
+
 The DBO Compose service forwards these variables to `account-balance-service`.
 
 ## Authorization and lookup semantics
