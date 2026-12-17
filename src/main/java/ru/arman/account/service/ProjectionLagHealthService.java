@@ -56,12 +56,12 @@ public class ProjectionLagHealthService {
             // Never replace a DLT or independent integrity incident with a monitor-owned reason.
             if (!dltDegraded && (HEALTHY.equals(generation.getHealthStatus()) || monitorOwnedDegradation)) {
                 generation.setHealthStatus(DEGRADED);
-                generation.setHealthReason(consumerStalled
-                        ? STALLED_HEALTH_REASON_PREFIX + " pending Kafka offsets have made no durable progress "
-                                + "for at least the configured stall timeout; " + details
-                        : LAG_HEALTH_REASON_PREFIX + " maximum partition lag is " + maxLag
+                generation.setHealthReason(lagExceeded
+                        ? LAG_HEALTH_REASON_PREFIX + " maximum partition lag is " + maxLag
                                 + " offsets, exceeding the configured threshold of " + maxAllowedLag
-                                + "; " + details);
+                                + "; " + details
+                        : STALLED_HEALTH_REASON_PREFIX + " pending Kafka offsets have made no durable progress "
+                                + "within the applicable consumer/rebalance timeout; " + details);
                 generationRepository.save(generation);
             }
             return;
