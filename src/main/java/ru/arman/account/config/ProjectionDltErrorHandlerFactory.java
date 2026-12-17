@@ -1,6 +1,10 @@
 package ru.arman.account.config;
 
 import java.nio.charset.StandardCharsets;
+import java.sql.SQLException;
+import java.sql.SQLRecoverableException;
+import java.sql.SQLTransientConnectionException;
+import java.sql.SQLNonTransientConnectionException;
 import java.util.UUID;
 import org.springframework.dao.DataAccessResourceFailureException;
 import lombok.RequiredArgsConstructor;
@@ -52,7 +56,7 @@ public class ProjectionDltErrorHandlerFactory {
                 backOffHandler
         );
         errorHandler.setBackOffFunction((record, exception) ->
-                hasCause(exception, DataAccessResourceFailureException.class)
+                isTransientDatabaseConnectivityFailure(exception)
                         ? new FixedBackOff(5_000L, FixedBackOff.UNLIMITED_ATTEMPTS)
                         : new FixedBackOff(1_000L, 3L)
         );
@@ -60,12 +64,23 @@ public class ProjectionDltErrorHandlerFactory {
         return errorHandler;
     }
 
-    private boolean hasCause(Throwable throwable, Class<? extends Throwable> expectedType) {
+    private boolean isTransientDatabaseConnectivityFailure(Throwable throwable) {
         Throwable current = throwable;
         while (current != null) {
-            if (expectedType.isInstance(current)) {
+            if (current instanceof DataAccessResourceFailureException
+                    || current instanceof SQLRecoverableException
+                    || current instanceof SQLTransientConnectionException
+                    || current instanceof SQLNonTransientConnectionException) {
                 return true;
             }
+
+            if (current instanceof SQLException sqlException) {
+                String sqlState = sqlException.getSQLState();
+                if (sqlState != null && sqlState.startsWith("08")) {
+                    return true;
+                }
+            }
+
             if (current.getCause() == current) {
                 break;
             }
