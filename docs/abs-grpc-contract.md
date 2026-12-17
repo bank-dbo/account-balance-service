@@ -13,12 +13,13 @@ The source schema is `src/main/proto/account_state_lookup.proto`. Maven generate
 
 ## DBO client configuration
 
-The endpoint is configured through environment variables:
+The endpoint and outbound concurrency are configured through environment variables:
 
 - `ABS_GRPC_HOST` — ABS gRPC host (Compose development default: `host.docker.internal`).
 - `ABS_GRPC_PORT` — ABS gRPC port (default: `9090`).
 - `ABS_GRPC_PLAINTEXT` — use plaintext transport (default: `true` for local development; set to `false` when ABS is exposed with TLS).
 - `ABS_GRPC_DEADLINE` — per-call deadline (default: `2s`).
+- `ABS_GRPC_MAX_CONCURRENT_CALLS` — maximum number of simultaneous in-flight ABS point lookups per DBO service instance (default: `50`). Calls arriving after this limit is reached are rejected immediately with HTTP `503`; they do not wait in an unbounded queue.
 
 The DBO Compose service forwards these variables to `account-balance-service`.
 
@@ -55,6 +56,7 @@ A deleted account is returned as a tombstone while ABS retains the account ident
 - Other unexpected gRPC failures are mapped by DBO to HTTP 502.
 - Invalid ABS payloads (including malformed or out-of-range Protobuf timestamps), same-version/different-payload conflicts, an ownership mismatch between the response and an existing local account row, and attempts to resurrect a deleted account are treated as upstream contract violations and return HTTP 502. The response is not persisted.
 - DBO performs one bounded gRPC call per REST request, using the configured deadline. It does not run an automatic in-request retry loop. This keeps request latency bounded and leaves retry timing to the REST caller.
+- A process-local semaphore limits simultaneous outbound ABS calls to `ABS_GRPC_MAX_CONCURRENT_CALLS`. If all permits are occupied, DBO immediately returns HTTP `503` without opening another RPC. The permit is always released after success or failure. This is a per-instance bulkhead, not a global cluster-wide limit; set the value according to the ABS capacity allocated to each DBO replica.
 - The projection write is one PostgreSQL transaction. If validation or persistence fails, the transaction is rolled back; no partial account, balance, or restrictions state is committed.
 - A repeated REST request is safe: the independent account, balance, and restrictions versions prevent older data from replacing newer projection state, and same-version payload conflicts are rejected.
 
