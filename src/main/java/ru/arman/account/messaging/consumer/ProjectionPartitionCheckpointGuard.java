@@ -55,6 +55,11 @@ public class ProjectionPartitionCheckpointGuard {
                 && !state.unresolvedDlt.get();
     }
 
+    public boolean isProcessingFailed(UUID generationId, String topic, int partition) {
+        PartitionState state = states.get(new PartitionKey(generationId, topic, partition));
+        return state != null && state.processingFailed.get();
+    }
+
     private PartitionState state(UUID generationId, String topic, int partition) {
         if (generationId == null || topic == null || topic.isBlank() || partition < 0) {
             throw new IllegalArgumentException("Generation, topic and non-negative partition are required");
