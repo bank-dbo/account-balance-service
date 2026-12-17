@@ -100,6 +100,11 @@ public class GrpcAccountProjectionWriter {
 
         accountRepository.saveAndFlush(account);
 
+        // A stale tombstone must not be interpreted as a complete live state without a balance.
+        if (incomingDeleted && !account.isDeleted()) {
+            return;
+        }
+
         if (account.isDeleted()) {
             balanceRepository.deleteByGenerationIdAndAccountId(generationId, requestedAccountId);
             restrictionsRepository.deleteAllByGenerationIdAndAccountId(generationId, requestedAccountId);
