@@ -28,6 +28,7 @@ public class ProjectionGenerationActivationPersistenceService {
     private static final UUID INITIAL_GENERATION_ID =
             UUID.fromString("00000000-0000-0000-0000-000000000001");
 
+    private final PostgresLockTimeoutConfigurer lockTimeoutConfigurer;
     private final ProjectionControlRepository controlRepository;
     private final ProjectionGenerationRepository generationRepository;
     private final ProjectionGenerationPartitionProgressRepository progressRepository;
@@ -39,6 +40,7 @@ public class ProjectionGenerationActivationPersistenceService {
 
     @Transactional
     public ActivationResult activate(UUID requestedGenerationId) {
+        lockTimeoutConfigurer.apply();
         ProjectionControlEntity control = controlRepository.findByControlKeyForUpdate(CONTROL_KEY)
                 .orElseThrow(() -> new IllegalStateException("Projection control row is not initialized"));
 
