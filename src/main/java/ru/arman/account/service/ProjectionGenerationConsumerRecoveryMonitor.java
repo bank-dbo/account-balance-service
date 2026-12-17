@@ -26,20 +26,24 @@ public class ProjectionGenerationConsumerRecoveryMonitor {
             fixedDelayString = "${app.kafka.consumer-recovery-interval:10000}"
     )
     public void recoverProjectionConsumers() {
-        ProjectionControlEntity control = controlRepository.findById(CONTROL_KEY).orElse(null);
-        if (control == null) {
-            log.warn("Projection consumer recovery skipped: control row '{}' is missing", CONTROL_KEY);
-            return;
-        }
+        // Use the same monitor as activation/abort so a stale control-row read
+        // cannot restart the old generation after a concurrent generation switch.
+        synchronized (containerManager) {
+            ProjectionControlEntity control = controlRepository.findById(CONTROL_KEY).orElse(null);
+            if (control == null) {
+                log.warn("Projection consumer recovery skipped: control row '{}' is missing", CONTROL_KEY);
+                return;
+            }
 
-        if (control.getActiveGenerationId() != null) {
-            ensureRunning(control.getActiveGenerationId(), false, "active");
-        }
+            if (control.getActiveGenerationId() != null) {
+                ensureRunning(control.getActiveGenerationId(), false, "active");
+            }
 
-        if (control.getBuildingGenerationId() != null) {
-            var building = generationRepository.findById(control.getBuildingGenerationId()).orElse(null);
-            if (building != null && BUILDING_CONSUMER_STATUSES.contains(building.getStatus())) {
-                ensureRunning(building.getGenerationId(), true, "building");
+            if (control.getBuildingGenerationId() != null) {
+                var building = generationRepository.findById(control.getBuildingGenerationId()).orElse(null);
+                if (building != null && BUILDING_CONSUMER_STATUSES.contains(building.getStatus())) {
+                    ensureRunning(building.getGenerationId(), true, "building");
+                }
             }
         }
     }
@@ -54,7 +58,7 @@ public class ProjectionGenerationConsumerRecoveryMonitor {
         } catch (RuntimeException exception) {
             // Keep the application alive; the next scheduled pass retries from durable DB offsets.
             log.error("Could not recover {} projection Kafka consumer for generation '{}'; retry scheduled",
-                    role, generationId, exception);
+                    generationId, exception);
         }
     }
 }
