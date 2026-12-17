@@ -223,6 +223,7 @@ Metrics are exposed at `/actuator/prometheus`:
 
 - `account_balance_kafka_consumer_lag` — unprocessed records per partition, tagged by topic and partition.
 - `account_balance_kafka_consumer_lag_total` — total unprocessed records across active live partitions.
+- `account_balance_kafka_consumer_lag_threshold` — configured maximum lag per partition, exported with the live topic label.
 
 Configuration:
 
