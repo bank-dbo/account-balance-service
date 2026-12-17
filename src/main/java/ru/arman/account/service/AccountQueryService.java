@@ -5,6 +5,7 @@ import java.util.UUID;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.server.ResponseStatusException;
 import ru.arman.account.dto.AccountBalanceResponse;
@@ -58,12 +59,12 @@ public class AccountQueryService {
                 .toList();
     }
 
-    @Transactional(readOnly = true)
+    @Transactional(propagation = Propagation.NOT_SUPPORTED)
     public AccountResponse findAccount(UUID accountId, UUID customerId) {
         return toAccountResponse(findOwnedAccount(accountId, customerId));
     }
 
-    @Transactional(readOnly = true)
+    @Transactional(propagation = Propagation.NOT_SUPPORTED)
     public List<AccountRestrictionResponse> findRestrictions(UUID accountId, UUID customerId) {
         AccountEntity account = findOwnedAccount(accountId, customerId);
         return restrictionsRepository.findAllByGenerationIdAndAccountId(
@@ -78,7 +79,7 @@ public class AccountQueryService {
                 .toList();
     }
 
-    @Transactional(readOnly = true)
+    @Transactional(propagation = Propagation.NOT_SUPPORTED)
     public AccountBalanceResponse findBalance(UUID accountId, UUID customerId) {
         AccountEntity account = findOwnedAccount(accountId, customerId);
         AccountBalanceEntity balance = balanceRepository.findByGenerationIdAndAccountId(
