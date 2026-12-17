@@ -5,6 +5,7 @@ import static io.grpc.Status.Code.NOT_FOUND;
 import static io.grpc.Status.Code.UNAVAILABLE;
 
 import java.util.UUID;
+import java.util.concurrent.Semaphore;
 import java.util.concurrent.TimeUnit;
 import lombok.RequiredArgsConstructor;
 import org.springframework.beans.factory.annotation.Value;
@@ -19,6 +20,7 @@ import ru.arman.account.grpc.GetAccountStateResponse;
 @RequiredArgsConstructor
 public class AbsAccountStateClient {
     private final AccountStateLookupServiceGrpc.AccountStateLookupServiceBlockingStub blockingStub;
+    private final Semaphore absGrpcCallLimiter;
 
     @Value("${app.abs.grpc.deadline}")
     private java.time.Duration deadline;
@@ -28,6 +30,10 @@ public class AbsAccountStateClient {
                 .setAccountId(accountId.toString())
                 .setCustomerId(customerId.toString())
                 .build();
+        if (!absGrpcCallLimiter.tryAcquire()) {
+            throw new ResponseStatusException(
+                    HttpStatus.SERVICE_UNAVAILABLE, "ABS account lookup capacity is temporarily exhausted");
+        }
         try {
             return blockingStub.withDeadlineAfter(deadline.toMillis(), TimeUnit.MILLISECONDS)
                     .getAccountState(request);
@@ -42,6 +48,8 @@ public class AbsAccountStateClient {
             }
             throw new ResponseStatusException(
                     HttpStatus.BAD_GATEWAY, "ABS account lookup failed", exception);
+        } finally {
+            absGrpcCallLimiter.release();
         }
     }
 }
