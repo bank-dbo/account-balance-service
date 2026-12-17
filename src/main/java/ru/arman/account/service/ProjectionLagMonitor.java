@@ -15,6 +15,7 @@ import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ConcurrentMap;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicLong;
+import java.util.concurrent.atomic.AtomicReference;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.apache.kafka.clients.admin.AdminClient;
@@ -51,6 +52,7 @@ public class ProjectionLagMonitor {
     private final AtomicLong lagThreshold = new AtomicLong();
     private final AtomicLong measurementAvailable = new AtomicLong();
     private final AtomicLong lastSuccessfulMeasurement = new AtomicLong();
+    private final AtomicReference<UUID> measuredGenerationId = new AtomicReference<>();
     private final ConcurrentMap<Integer, AtomicLong> partitionLag = new ConcurrentHashMap<>();
 
     @Value("${app.kafka.topics.account-state-updates:account-state-updates}")
@@ -88,14 +90,15 @@ public class ProjectionLagMonitor {
                 .register(meterRegistry);
     }
 
-    public boolean isMeasurementFresh() {
+    public boolean isMeasurementFresh(UUID expectedGenerationId) {
         long lastSuccess = lastSuccessfulMeasurement.get();
-        return measurementAvailable.get() == 1L && lastSuccess != 0L
+        return expectedGenerationId != null && expectedGenerationId.equals(measuredGenerationId.get())
+                && measurementAvailable.get() == 1L && lastSuccess != 0L
                 && !Instant.now().isAfter(Instant.ofEpochSecond(lastSuccess).plus(measurementMaxAge));
     }
 
-    public void assertMeasurementFresh() {
-        if (!isMeasurementFresh()) {
+    public void assertMeasurementFresh(UUID expectedGenerationId) {
+        if (!isMeasurementFresh(expectedGenerationId)) {
             throw new ResponseStatusException(
                     HttpStatus.SERVICE_UNAVAILABLE,
                     "Kafka projection lag has not been measured successfully within "
@@ -199,13 +202,14 @@ public class ProjectionLagMonitor {
         }
 
         updateMetrics(lagByPartition, observedTotalLag);
-        markMeasurementAvailable();
 
         String details = "topic=" + liveTopic + ", partitionLag=" + lagByPartition
                 + ", totalLag=" + observedTotalLag;
         try {
             lagHealthService.updateLagHealth(generationId, maxPartitionLag, maxAllowedLag, details);
+            markMeasurementAvailable(generationId);
         } catch (Exception exception) {
+            markMeasurementUnavailable("lag health state could not be reconciled with the latest measurement");
             // Kafka lag was measured successfully. A database/health-state update failure must not
             // make the measurement itself appear unavailable; the next cycle retries the health update.
             log.error("Kafka lag was measured but active projection health could not be updated: generation={}",
@@ -240,7 +244,8 @@ public class ProjectionLagMonitor {
         });
     }
 
-    private void markMeasurementAvailable() {
+    private void markMeasurementAvailable(UUID generationId) {
+        measuredGenerationId.set(generationId);
         lastSuccessfulMeasurement.set(Instant.now().getEpochSecond());
         measurementAvailable.set(1L);
     }
