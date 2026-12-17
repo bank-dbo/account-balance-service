@@ -2,6 +2,7 @@ package ru.arman.account.config;
 
 import java.nio.charset.StandardCharsets;
 import java.util.UUID;
+import org.springframework.dao.DataAccessResourceFailureException;
 import lombok.RequiredArgsConstructor;
 import org.apache.kafka.common.TopicPartition;
 import org.apache.kafka.common.header.internals.RecordHeaders;
@@ -9,6 +10,7 @@ import org.springframework.beans.factory.annotation.Value;
 import org.springframework.kafka.core.KafkaTemplate;
 import org.springframework.kafka.listener.DefaultErrorHandler;
 import org.springframework.kafka.listener.DeadLetterPublishingRecoverer;
+import org.springframework.kafka.listener.ConsumerRecordRecoverer;
 import org.springframework.stereotype.Component;
 import org.springframework.util.backoff.FixedBackOff;
 import ru.arman.account.service.ProjectionDltFailureService;
@@ -47,7 +49,26 @@ public class ProjectionDltErrorHandlerFactory {
                 },
                 new FixedBackOff(1_000L, 3L)
         );
+        errorHandler.setBackOffFunction((record, exception) ->
+                hasCause(exception, DataAccessResourceFailureException.class)
+                        ? new FixedBackOff(5_000L, FixedBackOff.UNLIMITED_ATTEMPTS)
+                        : new FixedBackOff(1_000L, 3L)
+        );
         errorHandler.addNotRetryableExceptions(IllegalArgumentException.class);
         return errorHandler;
+    }
+
+    private boolean hasCause(Throwable throwable, Class<? extends Throwable> expectedType) {
+        Throwable current = throwable;
+        while (current != null) {
+            if (expectedType.isInstance(current)) {
+                return true;
+            }
+            if (current.getCause() == current) {
+                break;
+            }
+            current = current.getCause();
+        }
+        return false;
     }
 }
