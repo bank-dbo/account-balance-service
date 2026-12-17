@@ -3,6 +3,7 @@ package ru.arman.account.service;
 import io.micrometer.core.instrument.Gauge;
 import io.micrometer.core.instrument.MeterRegistry;
 import jakarta.annotation.PostConstruct;
+import java.time.Instant;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.Map;
@@ -33,6 +34,10 @@ public class ProjectionLagMonitor {
     private static final String LAG_METRIC = "account.balance.kafka.consumer.lag";
     private static final String TOTAL_LAG_METRIC = "account.balance.kafka.consumer.lag.records";
     private static final String LAG_THRESHOLD_METRIC = "account.balance.kafka.consumer.lag.threshold";
+    private static final String MEASUREMENT_AVAILABLE_METRIC =
+            "account.balance.kafka.consumer.lag.measurement.available";
+    private static final String LAST_SUCCESS_METRIC =
+            "account.balance.kafka.consumer.lag.measurement.last.success.timestamp";
 
     private final AdminClient adminClient;
     private final ProjectionControlRepository controlRepository;
@@ -41,6 +46,8 @@ public class ProjectionLagMonitor {
     private final MeterRegistry meterRegistry;
     private final AtomicLong totalLag = new AtomicLong();
     private final AtomicLong lagThreshold = new AtomicLong();
+    private final AtomicLong measurementAvailable = new AtomicLong();
+    private final AtomicLong lastSuccessfulMeasurement = new AtomicLong();
     private final ConcurrentMap<Integer, AtomicLong> partitionLag = new ConcurrentHashMap<>();
 
     @Value("${app.kafka.topics.account-state-updates:account-state-updates}")
@@ -53,7 +60,7 @@ public class ProjectionLagMonitor {
     private java.time.Duration adminTimeout;
 
     @PostConstruct
-    public void registerTotalLagMetric() {
+    public void registerMetrics() {
         if (maxAllowedLag < 1 || adminTimeout == null || adminTimeout.isNegative()
                 || adminTimeout.isZero()) {
             throw new IllegalArgumentException("Kafka lag threshold and AdminClient timeout must be positive");
@@ -66,20 +73,33 @@ public class ProjectionLagMonitor {
                 .tag("topic", liveTopic)
                 .description("Maximum permitted unprocessed records per active projection partition")
                 .register(meterRegistry);
+        Gauge.builder(MEASUREMENT_AVAILABLE_METRIC, measurementAvailable, AtomicLong::doubleValue)
+                .description("1 when the most recent active projection lag measurement completed successfully, otherwise 0")
+                .register(meterRegistry);
+        Gauge.builder(LAST_SUCCESS_METRIC, lastSuccessfulMeasurement, AtomicLong::doubleValue)
+                .description("Unix timestamp in seconds of the last successful active projection lag measurement")
+                .register(meterRegistry);
     }
 
     @Scheduled(fixedDelayString = "${app.kafka.lag.check-interval:5000}")
     public void monitorActiveProjectionLag() {
+        UUID generationId;
+        Map<Integer, Long> lagByPartition;
+        long observedTotalLag;
+        long maxPartitionLag;
+
         try {
-            UUID generationId = controlRepository.findById(CONTROL_KEY)
+            generationId = controlRepository.findById(CONTROL_KEY)
                     .map(ProjectionControlEntity::getActiveGenerationId)
                     .orElse(null);
             if (generationId == null) {
+                markMeasurementUnavailable("active projection generation is not configured");
                 return;
             }
 
             var progressRows = progressRepository.findAllByGenerationAndTopic(generationId, liveTopic);
             if (progressRows.isEmpty()) {
+                markMeasurementUnavailable("no durable live-topic partition checkpoints exist");
                 return;
             }
 
@@ -87,6 +107,7 @@ public class ProjectionLagMonitor {
                     .allTopicNames().get(adminTimeout.toMillis(), TimeUnit.MILLISECONDS);
             var description = descriptions.get(liveTopic);
             if (description == null || description.partitions().isEmpty()) {
+                markMeasurementUnavailable("Kafka returned no live-topic partition metadata");
                 return;
             }
 
@@ -96,8 +117,9 @@ public class ProjectionLagMonitor {
             Set<Integer> persistedPartitions = new HashSet<>();
             progressRows.forEach(progress -> persistedPartitions.add(progress.getId().getPartitionId()));
             if (!actualPartitions.equals(persistedPartitions)) {
-                log.debug("Skipping lag health update because Kafka partition topology differs from persisted projection: "
-                        + "generation={}, persisted={}, actual={}",
+                markMeasurementUnavailable("Kafka partition topology differs from persisted projection checkpoints");
+                log.warn("Skipping lag measurement because Kafka partition topology differs from persisted projection: "
+                                + "generation={}, persisted={}, actual={}",
                         generationId, persistedPartitions, actualPartitions);
                 return;
             }
@@ -109,22 +131,29 @@ public class ProjectionLagMonitor {
             var endOffsets = adminClient.listOffsets(endRequests).all()
                     .get(adminTimeout.toMillis(), TimeUnit.MILLISECONDS);
 
-            Map<Integer, Long> lagByPartition = new TreeMap<>();
-            long observedTotalLag = 0L;
+            lagByPartition = new TreeMap<>();
+            observedTotalLag = 0L;
             for (var progress : progressRows) {
                 int partitionId = progress.getId().getPartitionId();
                 if (progress.getTopicId() == null || !actualTopicId.equals(progress.getTopicId())
                         || progress.getNextOffsetToProcess() == null) {
-                    log.debug("Skipping lag health update because topic identity or durable offset is not valid: "
+                    markMeasurementUnavailable("Kafka topic identity or durable partition offset is invalid");
+                    log.warn("Skipping lag measurement because topic identity or durable offset is invalid: "
                             + "generation={}, partition={}", generationId, partitionId);
                     return;
                 }
 
                 TopicPartition topicPartition = new TopicPartition(liveTopic, partitionId);
-                long endOffset = endOffsets.get(topicPartition).offset();
+                var endOffsetMetadata = endOffsets.get(topicPartition);
+                if (endOffsetMetadata == null) {
+                    markMeasurementUnavailable("Kafka did not return an end offset for every partition");
+                    return;
+                }
+                long endOffset = endOffsetMetadata.offset();
                 long nextOffset = progress.getNextOffsetToProcess();
                 if (nextOffset > endOffset) {
-                    log.warn("Skipping lag health update because durable offset is beyond Kafka end offset: "
+                    markMeasurementUnavailable("durable next offset is beyond Kafka end offset");
+                    log.warn("Skipping lag measurement because durable offset is beyond Kafka end offset: "
                                     + "generation={}, partition={}, nextOffset={}, endOffset={}",
                             generationId, partitionId, nextOffset, endOffset);
                     return;
@@ -135,19 +164,34 @@ public class ProjectionLagMonitor {
                 observedTotalLag = Math.addExact(observedTotalLag, lag);
             }
 
-            updateMetrics(lagByPartition, observedTotalLag);
-            long maxPartitionLag = lagByPartition.values().stream().mapToLong(Long::longValue).max().orElse(0L);
-            String details = "topic=" + liveTopic + ", partitionLag=" + lagByPartition
-                    + ", totalLag=" + observedTotalLag;
-            lagHealthService.updateLagHealth(generationId, maxPartitionLag, maxAllowedLag, details);
-
-            log.debug("Active projection Kafka lag: generation={}, maxPartitionLag={}, totalLag={}, threshold={}",
-                    generationId, maxPartitionLag, observedTotalLag, maxAllowedLag);
+            if (lagByPartition.size() != actualPartitions.size()) {
+                markMeasurementUnavailable("not every Kafka partition has a durable lag measurement");
+                return;
+            }
+            maxPartitionLag = lagByPartition.values().stream().mapToLong(Long::longValue).max().orElse(0L);
         } catch (Exception exception) {
-            // A transient metadata/offset-query failure is not evidence that the projection is stale.
+            markMeasurementUnavailable("Kafka metadata or offset measurement failed");
             log.warn("Could not calculate active projection Kafka lag; the next scheduled check will retry",
                     exception);
+            return;
         }
+
+        updateMetrics(lagByPartition, observedTotalLag);
+        markMeasurementAvailable();
+
+        String details = "topic=" + liveTopic + ", partitionLag=" + lagByPartition
+                + ", totalLag=" + observedTotalLag;
+        try {
+            lagHealthService.updateLagHealth(generationId, maxPartitionLag, maxAllowedLag, details);
+        } catch (Exception exception) {
+            // Kafka lag was measured successfully. A database/health-state update failure must not
+            // make the measurement itself appear unavailable; the next cycle retries the health update.
+            log.error("Kafka lag was measured but active projection health could not be updated: generation={}",
+                    generationId, exception);
+        }
+
+        log.debug("Active projection Kafka lag: generation={}, maxPartitionLag={}, totalLag={}, threshold={}",
+                generationId, maxPartitionLag, observedTotalLag, maxAllowedLag);
     }
 
     private void updateMetrics(Map<Integer, Long> lagByPartition, long observedTotalLag) {
@@ -172,5 +216,15 @@ public class ProjectionLagMonitor {
                 value.set(0L);
             }
         });
+    }
+
+    private void markMeasurementAvailable() {
+        lastSuccessfulMeasurement.set(Instant.now().getEpochSecond());
+        measurementAvailable.set(1L);
+    }
+
+    private void markMeasurementUnavailable(String reason) {
+        measurementAvailable.set(0L);
+        log.debug("Active projection Kafka lag measurement is unavailable: {}", reason);
     }
 }
