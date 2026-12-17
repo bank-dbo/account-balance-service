@@ -36,10 +36,14 @@ public class ProjectionCatchUpMonitor {
             }
 
             var generation = generationRepository.findById(buildingGenerationId).orElse(null);
-            if (generation == null || !CATCHING_UP.equals(generation.getStatus())) {
-                if (generation == null || !READY_TO_ACTIVATE.equals(generation.getStatus())) {
-                    lastCaughtUpGenerationId = null;
-                }
+            if (generation == null) {
+                lastCaughtUpGenerationId = null;
+                return;
+            }
+
+            String status = generation.getStatus();
+            if (!CATCHING_UP.equals(status) && !READY_TO_ACTIVATE.equals(status)) {
+                lastCaughtUpGenerationId = null;
                 return;
             }
 
@@ -50,13 +54,20 @@ public class ProjectionCatchUpMonitor {
                             buildingGenerationId, result.lagByPartition());
                 }
 
-                // This marks the generation as eligible for cutover, not as atomically switched.
-                // Activation stops both consumers and compares persisted live-topic progress again.
-                generationService.markReadyToActivate(buildingGenerationId);
+                // Activation stops both live consumers and performs a final durable offset comparison.
+                if (CATCHING_UP.equals(status)) {
+                    generationService.markReadyToActivate(buildingGenerationId);
+                    log.info("Projection generation '{}' is READY_TO_ACTIVATE", buildingGenerationId);
+                }
                 lastCaughtUpGenerationId = buildingGenerationId;
-                log.info("Projection generation '{}' is READY_TO_ACTIVATE", buildingGenerationId);
             } else {
-                if (buildingGenerationId.equals(lastCaughtUpGenerationId)) {
+                if (READY_TO_ACTIVATE.equals(status)) {
+                    // New live events may arrive after the generation became eligible for cutover.
+                    // Return it to catch-up so a failed final cutover can be retried automatically.
+                    generationService.markCatchingUp(buildingGenerationId);
+                    log.info("Projection generation '{}' received new Kafka lag and returned to CATCHING_UP: {}",
+                            buildingGenerationId, result.lagByPartition());
+                } else if (buildingGenerationId.equals(lastCaughtUpGenerationId)) {
                     log.info("Building projection generation '{}' received new Kafka lag: {}",
                             buildingGenerationId, result.lagByPartition());
                 } else {
