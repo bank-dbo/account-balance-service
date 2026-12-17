@@ -31,7 +31,7 @@ import ru.arman.account.repository.ProjectionGenerationPartitionProgressReposito
 public class ProjectionLagMonitor {
     private static final String CONTROL_KEY = "ACCOUNT_STATE";
     private static final String LAG_METRIC = "account.balance.kafka.consumer.lag";
-    private static final String TOTAL_LAG_METRIC = "account.balance.kafka.consumer.lag.total";
+    private static final String TOTAL_LAG_METRIC = "account.balance.kafka.consumer.lag.records";
     private static final String LAG_THRESHOLD_METRIC = "account.balance.kafka.consumer.lag.threshold";
 
     private final AdminClient adminClient;
