@@ -32,6 +32,7 @@ public class ProjectionLagMonitor {
     private static final String CONTROL_KEY = "ACCOUNT_STATE";
     private static final String LAG_METRIC = "account.balance.kafka.consumer.lag";
     private static final String TOTAL_LAG_METRIC = "account.balance.kafka.consumer.lag.total";
+    private static final String LAG_THRESHOLD_METRIC = "account.balance.kafka.consumer.lag.threshold";
 
     private final AdminClient adminClient;
     private final ProjectionControlRepository controlRepository;
@@ -39,6 +40,7 @@ public class ProjectionLagMonitor {
     private final ProjectionLagHealthService lagHealthService;
     private final MeterRegistry meterRegistry;
     private final AtomicLong totalLag = new AtomicLong();
+    private final AtomicLong lagThreshold = new AtomicLong();
     private final ConcurrentMap<Integer, AtomicLong> partitionLag = new ConcurrentHashMap<>();
 
     @Value("${app.kafka.topics.account-state-updates:account-state-updates}")
@@ -56,8 +58,13 @@ public class ProjectionLagMonitor {
                 || adminTimeout.isZero()) {
             throw new IllegalArgumentException("Kafka lag threshold and AdminClient timeout must be positive");
         }
+        lagThreshold.set(maxAllowedLag);
         Gauge.builder(TOTAL_LAG_METRIC, totalLag, AtomicLong::doubleValue)
                 .description("Total unprocessed Kafka records across active account projection partitions")
+                .register(meterRegistry);
+        Gauge.builder(LAG_THRESHOLD_METRIC, lagThreshold, AtomicLong::doubleValue)
+                .tag("topic", liveTopic)
+                .description("Maximum permitted unprocessed records per active projection partition")
                 .register(meterRegistry);
     }
 
