@@ -48,8 +48,8 @@ public class GrpcAccountProjectionWriter {
             UUID requestedCustomerId,
             GetAccountStateResponse state
     ) {
-        lockTimeoutConfigurer.apply();
         try {
+            lockTimeoutConfigurer.apply();
             validate(state, requestedAccountId, requestedCustomerId);
 
             ProjectionControlEntity control = projectionControlRepository.findByControlKeyForShare(CONTROL_KEY)
