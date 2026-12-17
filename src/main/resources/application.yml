@@ -8,6 +8,9 @@ spring:
   application:
     name: account-balance-service
   datasource:
+    hikari:
+      maximum-pool-size: ${SPRING_DATASOURCE_HIKARI_MAXIMUM_POOL_SIZE:10}
+      minimum-idle: ${SPRING_DATASOURCE_HIKARI_MINIMUM_IDLE:2}
     url: ${SPRING_DATASOURCE_URL:jdbc:postgresql://localhost:5432/account_balance_db}
     username: ${SPRING_DATASOURCE_USERNAME:account_balance_user}
     password: ${ACCOUNT_BALANCE_DB_PASSWORD}
@@ -59,7 +62,7 @@ app:
       port: ${ABS_GRPC_PORT:9090}
       plaintext: ${ABS_GRPC_PLAINTEXT:true}
       deadline: ${ABS_GRPC_DEADLINE:2s}
-      max-concurrent-calls: ${ABS_GRPC_MAX_CONCURRENT_CALLS:50}
+      max-concurrent-calls: ${ABS_GRPC_MAX_CONCURRENT_CALLS:5}
   kafka:
     consumer:
       generation-group-prefix: ${ACCOUNT_STATE_GENERATION_CONSUMER_GROUP_PREFIX:account-balance-service}
