@@ -207,8 +207,6 @@ public class ProjectionGenerationKafkaContainerManager {
         }
 
         stopContainerAndWait(generationId, container);
-        Set<TopicPartition> currentlyAssigned = assignedPartitions.getOrDefault(generationId, Set.of());
-        markPartitionsUnassigned(generationId, currentlyAssigned);
         containers.remove(generationId, container);
         buildingRoles.remove(generationId);
         checkpointGuard.clearTransientFailures(generationId);
@@ -226,6 +224,8 @@ public class ProjectionGenerationKafkaContainerManager {
                 throw new IllegalStateException("Kafka container did not stop within " + stopTimeout
                         + " for generation " + generationId);
             }
+            Set<TopicPartition> currentlyAssigned = assignedPartitions.getOrDefault(generationId, Set.of());
+            markPartitionsUnassigned(generationId, currentlyAssigned);
         } catch (InterruptedException exception) {
             Thread.currentThread().interrupt();
             throw new IllegalStateException("Interrupted while stopping Kafka container for generation "
@@ -293,7 +293,8 @@ public class ProjectionGenerationKafkaContainerManager {
                 assigned != null && assigned.contains(topicPartition),
                 lastAssignedAt.get(key),
                 unassignedAt.get(key),
-                processingStartedAt.get(key)
+                processingStartedAt.get(key),
+                checkpointGuard.isProcessingFailed(generationId, topic, partition)
         );
     }
 
@@ -332,7 +333,8 @@ public class ProjectionGenerationKafkaContainerManager {
             boolean assigned,
             Instant lastAssignedAt,
             Instant unassignedAt,
-            Instant processingStartedAt
+            Instant processingStartedAt,
+            boolean retrying
     ) {
     }
 }
