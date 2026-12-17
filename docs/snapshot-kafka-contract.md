@@ -113,6 +113,21 @@ The checksum covers the complete JSON value of each snapshot data record (not Ka
 
 For a partition with no snapshot records, the checksum is 64 zero characters. The DBO consumer implements this exact algorithm. Any change to canonicalization or the chain formula requires a new checksum algorithm identifier and schema/contract version.
 
+## DBO live-consumer retry and DLT policy
+
+The live `account-state-updates` consumer uses record-level acknowledgement and disables automatic offset commits. A record is considered successfully processed only after its projection update and durable partition progress have committed in PostgreSQL.
+
+- Validation failures and unsupported event types represented by `IllegalArgumentException` are non-retryable and are sent directly to `account-state-updates.DLT`.
+- Other processing failures receive the initial attempt plus three retries, with a one-second fixed delay between retries.
+- After retries are exhausted, DBO publishes the original record to the DLT, preserving its key, payload and headers, and adds the `dbo-generation-id` header. The DLT record is written to the same partition number as the source record; the DLT topic must therefore have at least as many partitions as the source topic.
+- DBO records the unresolved DLT incident only after Kafka confirms the DLT publication. If DLT publication fails, recovery is not considered complete and the source record is not acknowledged as recovered.
+- An unresolved DLT record blocks the durable checkpoint for its source partition at the earliest unresolved offset. Later successful records must not move the checkpoint past that offset.
+- An unresolved DLT incident degrades an active projection. REST reads from a degraded projection return HTTP 503 rather than serving potentially stale data.
+- After an operator repairs and replays the DLT record, DBO marks the incident resolved and advances the durable partition checkpoint only as far as the next unresolved DLT record permits.
+- DLT delivery is at-least-once. Duplicate DLT publications are expected and are tracked idempotently by generation, source topic, partition and offset; a duplicate must not reopen an already resolved incident.
+
+The retry policy applies to the live projection consumer. Snapshot data and snapshot control consumers have their own error handlers and must not be assumed to share these exact retry counts.
+
 ## Delivery and recovery requirements
 
 - ABS keeps the same `eventId` when retrying the same logical snapshot record.
