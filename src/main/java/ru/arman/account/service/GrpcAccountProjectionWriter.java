@@ -69,6 +69,10 @@ public class GrpcAccountProjectionWriter {
                         requestedAccountId, generationId)
                 .orElseGet(AccountEntity::new);
         boolean newAccountProjection = account.getAccountId() == null;
+        if (!newAccountProjection && !requestedCustomerId.equals(account.getCustomerId())) {
+            throw new ResponseStatusException(
+                    HttpStatus.BAD_GATEWAY, "ABS account ownership conflicts with the existing projection");
+        }
 
         boolean incomingDeleted = state.getDeleted();
         long incomingAccountVersion = state.getAccountVersion();
