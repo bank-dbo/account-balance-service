@@ -30,8 +30,8 @@ public class ProjectionGenerationService {
             SNAPSHOT_LOADING,
             "SNAPSHOT_VALIDATING",
             "SNAPSHOT_EXPIRED",
-            "CATCHING_UP",
-            "READY_TO_ACTIVATE"
+            CATCHING_UP,
+            READY_TO_ACTIVATE
     );
 
     private final ProjectionControlRepository controlRepository;
@@ -106,14 +106,16 @@ public class ProjectionGenerationService {
         ProjectionControlEntity control = lockControl();
         ProjectionGenerationEntity generation = requireBuildingGeneration(control, generationId);
 
-        if ("CATCHING_UP".equals(generation.getStatus())) {
+        if (CATCHING_UP.equals(generation.getStatus())) {
             return;
         }
-        if (!"SNAPSHOT_VALIDATING".equals(generation.getStatus())) {
-            throw new IllegalStateException("Cannot start catch-up from generation status " + generation.getStatus());
+        if (!"SNAPSHOT_VALIDATING".equals(generation.getStatus())
+                && !READY_TO_ACTIVATE.equals(generation.getStatus())) {
+            throw new IllegalStateException("Cannot start or resume catch-up from generation status "
+                    + generation.getStatus());
         }
 
-        generation.setStatus("CATCHING_UP");
+        generation.setStatus(CATCHING_UP);
         generationRepository.save(generation);
     }
 
