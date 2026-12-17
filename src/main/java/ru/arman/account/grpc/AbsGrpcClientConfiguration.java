@@ -6,10 +6,12 @@ import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 
+import java.util.concurrent.Semaphore;
+
 @Configuration
 public class AbsGrpcClientConfiguration {
 
-    @Bean(destroyMethod = "shutdownNow")
+    @Bean(destroyMethod = "shutdown")
     public ManagedChannel absManagedChannel(
             @Value("${app.abs.grpc.host}") String host,
             @Value("${app.abs.grpc.port}") int port,
@@ -22,6 +24,16 @@ public class AbsGrpcClientConfiguration {
             builder.useTransportSecurity();
         }
         return builder.build();
+    }
+
+    @Bean
+    public Semaphore absGrpcCallLimiter(
+            @Value("${app.abs.grpc.max-concurrent-calls}") int maxConcurrentCalls
+    ) {
+        if (maxConcurrentCalls < 1) {
+            throw new IllegalArgumentException("ABS gRPC max concurrent calls must be positive");
+        }
+        return new Semaphore(maxConcurrentCalls);
     }
 
     @Bean
