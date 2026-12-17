@@ -1,13 +1,11 @@
 package ru.arman.account.service;
 
 import java.time.Duration;
-import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.support.TransactionSynchronizationManager;
 
-@Slf4j
 @Component
 public class PostgresLockTimeoutConfigurer {
     private final JdbcTemplate jdbcTemplate;
@@ -17,7 +15,7 @@ public class PostgresLockTimeoutConfigurer {
             JdbcTemplate jdbcTemplate,
             @Value("${app.database.lock-timeout:2s}") Duration lockTimeout
     ) {
-        if (lockTimeout == null || lockTimeout.isZero() || lockTimeout.isNegative()) {
+        if (lockTimeout == null || lockTimeout.isNegative() || lockTimeout.toMillis() < 1) {
             throw new IllegalArgumentException("PostgreSQL lock timeout must be positive");
         }
         this.jdbcTemplate = jdbcTemplate;
