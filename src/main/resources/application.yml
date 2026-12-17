@@ -40,6 +40,8 @@ spring:
       key-deserializer: org.apache.kafka.common.serialization.StringDeserializer
       value-deserializer: org.springframework.kafka.support.serializer.ErrorHandlingDeserializer
       properties:
+        max.poll.interval.ms: ${ACCOUNT_STATE_KAFKA_MAX_POLL_INTERVAL_MS:600000}
+        max.poll.records: ${ACCOUNT_STATE_KAFKA_MAX_POLL_RECORDS:1}
         spring.deserializer.value.delegate.class: org.springframework.kafka.support.serializer.JsonDeserializer
         spring.json.trusted.packages: ru.arman,com.fasterxml.jackson.databind
         spring.json.use.type.headers: false
