@@ -60,6 +60,12 @@ For live-topic checkpoints, transient processing failures and unresolved DLT inc
 
 There is no ABS cutover-barrier RPC in this design. The generation overlap and final A/B Kafka-position comparison are the DBO-side cutover mechanism. This does not claim a globally atomic snapshot of the ABS database; it provides a validated snapshot followed by live-event catch-up.
 
+## Distributed tracing and request correlation
+
+The service exports OpenTelemetry traces to the Tempo OTLP HTTP endpoint configured by `MANAGEMENT_OPENTELEMETRY_TRACING_EXPORT_OTLP_ENDPOINT` (Docker Compose uses `http://tempo:4318/v1/traces`). Trace sampling is set to 100% in the local DBO environment.
+
+API Gateway creates or validates the `X-Correlation-Id` request header, forwards it to downstream services and returns it in the response. Account Balance Service validates the same header, places it in Micrometer tracing baggage for the request scope, and returns it in the response. HTTP access logs include the normalized route, status, duration, `trace_id`, `span_id` and `correlation_id`. W3C trace context is propagated independently of the correlation ID and is used to connect Gateway and Account Balance spans in Tempo.
+
 ## REST API
 
 - `GET /api/v1/accounts`
