@@ -7,6 +7,7 @@ import org.springframework.transaction.annotation.Transactional;
 import ru.arman.account.entity.ProjectionGenerationEntity;
 import ru.arman.account.repository.ProjectionControlRepository;
 import ru.arman.account.repository.ProjectionGenerationRepository;
+import ru.arman.account.repository.ProjectionGenerationDltFailureRepository;
 
 @Service
 @RequiredArgsConstructor
@@ -19,6 +20,7 @@ public class ProjectionLagHealthService {
 
     private final ProjectionControlRepository controlRepository;
     private final ProjectionGenerationRepository generationRepository;
+    private final ProjectionGenerationDltFailureRepository dltFailureRepository;
 
     @Transactional
     public void updateLagHealth(UUID expectedGenerationId, long maxLag, long maxAllowedLag, String details) {
@@ -50,7 +52,8 @@ public class ProjectionLagHealthService {
 
         // Clear only a degradation owned by this monitor. Integrity and DLT incidents
         // must remain degraded until their own recovery procedures complete.
-        if (DEGRADED.equals(generation.getHealthStatus()) && lagDegraded) {
+        if (DEGRADED.equals(generation.getHealthStatus()) && lagDegraded
+                && dltFailureRepository.countByIdGenerationIdAndStatus(expectedGenerationId, "UNRESOLVED") == 0) {
             generation.setHealthStatus(HEALTHY);
             generation.setHealthReason(null);
             generationRepository.save(generation);
