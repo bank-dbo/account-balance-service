@@ -76,11 +76,11 @@ public class ProjectionLagMonitor {
         }
         lagThreshold.set(maxAllowedLag);
         Gauge.builder(TOTAL_LAG_METRIC, totalLag, AtomicLong::doubleValue)
-                .description("Total unprocessed Kafka records across active account projection partitions")
+                .description("Total Kafka offset distance across active account projection partitions")
                 .register(meterRegistry);
         Gauge.builder(LAG_THRESHOLD_METRIC, lagThreshold, AtomicLong::doubleValue)
                 .tag("topic", liveTopic)
-                .description("Maximum permitted unprocessed records per active projection partition")
+                .description("Maximum permitted Kafka offset distance per active projection partition")
                 .register(meterRegistry);
         Gauge.builder(MEASUREMENT_AVAILABLE_METRIC, measurementAvailable, AtomicLong::doubleValue)
                 .description("1 when the most recent active projection lag measurement completed successfully, otherwise 0")
@@ -210,8 +210,7 @@ public class ProjectionLagMonitor {
             markMeasurementAvailable(generationId);
         } catch (Exception exception) {
             markMeasurementUnavailable("lag health state could not be reconciled with the latest measurement");
-            // Kafka lag was measured successfully. A database/health-state update failure must not
-            // make the measurement itself appear unavailable; the next cycle retries the health update.
+            // Keep the measurement unavailable until the health state has been reconciled; the next cycle retries.
             log.error("Kafka lag was measured but active projection health could not be updated: generation={}",
                     generationId, exception);
         }
@@ -229,7 +228,7 @@ public class ProjectionLagMonitor {
                 Gauge.builder(LAG_METRIC, gaugeValue, AtomicLong::doubleValue)
                         .tag("topic", liveTopic)
                         .tag("partition", String.valueOf(partitionId))
-                        .description("Unprocessed Kafka records in an active account projection partition")
+                        .description("Kafka offset distance in an active account projection partition")
                         .register(meterRegistry);
                 return gaugeValue;
             });
