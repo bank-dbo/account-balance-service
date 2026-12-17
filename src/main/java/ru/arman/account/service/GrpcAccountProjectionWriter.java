@@ -50,7 +50,7 @@ public class GrpcAccountProjectionWriter {
     ) {
         lockTimeoutConfigurer.apply();
         try {
-                validate(state, requestedAccountId, requestedCustomerId);
+            validate(state, requestedAccountId, requestedCustomerId);
 
             ProjectionControlEntity control = projectionControlRepository.findByControlKeyForShare(CONTROL_KEY)
                     .orElseThrow(() -> new ResponseStatusException(
@@ -121,7 +121,7 @@ public class GrpcAccountProjectionWriter {
 
             applyBalance(generationId, requestedAccountId, state);
             applyRestrictions(generationId, requestedAccountId, account, state, newAccountProjection);
-                accountRepository.save(account);
+            accountRepository.save(account);
         } catch (PessimisticLockingFailureException exception) {
             throw new ResponseStatusException(
                     HttpStatus.SERVICE_UNAVAILABLE,
