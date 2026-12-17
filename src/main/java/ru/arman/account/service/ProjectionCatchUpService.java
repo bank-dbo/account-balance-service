@@ -42,6 +42,7 @@ public class ProjectionCatchUpService {
                 throw new IllegalStateException("Live Kafka topic does not exist: " + liveUpdatesTopic);
             }
 
+            String actualTopicId = description.topicId().toString();
             Set<Integer> actualPartitions = description.partitions().stream()
                     .map(partition -> partition.partition())
                     .collect(Collectors.toSet());
@@ -75,6 +76,12 @@ public class ProjectionCatchUpService {
                 long endOffset = endOffsets.get(topicPartition).offset();
                 Long nextOffset = progress.getNextOffsetToProcess();
 
+                if (progress.getTopicId() == null || !actualTopicId.equals(progress.getTopicId())) {
+                    throw new ProjectionHistoryExpiredException("Kafka topic identity changed for "
+                            + liveUpdatesTopic + "; persistedTopicId=" + progress.getTopicId()
+                            + ", actualTopicId=" + actualTopicId
+                            + ". A fresh full snapshot is required.");
+                }
                 if (nextOffset == null) {
                     throw new IllegalStateException("Persisted projection offset is null for "
                             + liveUpdatesTopic + ":" + partitionId);
