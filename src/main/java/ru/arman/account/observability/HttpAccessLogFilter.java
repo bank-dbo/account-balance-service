@@ -22,10 +22,14 @@ import java.util.concurrent.TimeUnit;
 public class HttpAccessLogFilter extends OncePerRequestFilter {
 
     private static final Logger log = LoggerFactory.getLogger(HttpAccessLogFilter.class);
+
     private final Tracer tracer;
     private final CorrelationIdProvider correlationIdProvider;
 
-    public HttpAccessLogFilter(Tracer tracer, CorrelationIdProvider correlationIdProvider) {
+    public HttpAccessLogFilter(
+            Tracer tracer,
+            CorrelationIdProvider correlationIdProvider
+    ) {
         this.tracer = tracer;
         this.correlationIdProvider = correlationIdProvider;
     }
@@ -38,6 +42,7 @@ public class HttpAccessLogFilter extends OncePerRequestFilter {
     ) throws ServletException, IOException {
         long startedAt = System.nanoTime();
         String errorType = "none";
+
         try {
             filterChain.doFilter(request, response);
         } catch (IOException | ServletException | RuntimeException exception) {
@@ -45,8 +50,10 @@ public class HttpAccessLogFilter extends OncePerRequestFilter {
             throw exception;
         } finally {
             long durationMs = TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - startedAt);
+
             Object matchedPattern = request.getAttribute(HandlerMapping.BEST_MATCHING_PATTERN_ATTRIBUTE);
             String route = matchedPattern instanceof String pattern ? pattern : "UNMATCHED";
+
             Span currentSpan = tracer.currentSpan();
             String traceId = currentSpan != null ? currentSpan.context().traceId() : "none";
             String spanId = currentSpan != null ? currentSpan.context().spanId() : "none";
@@ -54,8 +61,14 @@ public class HttpAccessLogFilter extends OncePerRequestFilter {
 
             log.info(
                     "http_server_request method={} route={} status={} duration_ms={} trace_id={} span_id={} correlation_id={} error_type={}",
-                    request.getMethod(), route, response.getStatus(), durationMs,
-                    traceId, spanId, correlationId != null ? correlationId : "none", errorType
+                    request.getMethod(),
+                    route,
+                    response.getStatus(),
+                    durationMs,
+                    traceId,
+                    spanId,
+                    correlationId != null ? correlationId : "none",
+                    errorType
             );
         }
     }
