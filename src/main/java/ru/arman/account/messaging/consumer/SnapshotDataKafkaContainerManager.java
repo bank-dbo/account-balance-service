@@ -1,5 +1,7 @@
 package ru.arman.account.messaging.consumer;
 
+import io.micrometer.observation.ObservationRegistry;
+
 import com.fasterxml.jackson.databind.JsonNode;
 import jakarta.annotation.PreDestroy;
 import java.time.Duration;
@@ -30,6 +32,7 @@ import ru.arman.account.service.SnapshotDataMessageHandler;
 @Component
 public class SnapshotDataKafkaContainerManager {
     private final ConsumerFactory<Object, Object> consumerFactory;
+    private final ObservationRegistry observationRegistry;
     private final DefaultErrorHandler errorHandler;
     private final SnapshotDataMessageHandler messageHandler;
     private final ProjectionGenerationPartitionProgressRepository progressRepository;
@@ -42,6 +45,7 @@ public class SnapshotDataKafkaContainerManager {
 
     public SnapshotDataKafkaContainerManager(
             ConsumerFactory<Object, Object> consumerFactory,
+            ObservationRegistry observationRegistry,
             @Qualifier("snapshotDataErrorHandler") DefaultErrorHandler errorHandler,
             SnapshotDataMessageHandler messageHandler,
             ProjectionGenerationPartitionProgressRepository progressRepository,
@@ -51,6 +55,7 @@ public class SnapshotDataKafkaContainerManager {
             @Value("${app.kafka.consumer.stop-timeout:10s}") Duration stopTimeout
     ) {
         this.consumerFactory = consumerFactory;
+        this.observationRegistry = observationRegistry;
         this.errorHandler = errorHandler;
         this.messageHandler = messageHandler;
         this.progressRepository = progressRepository;
@@ -78,6 +83,8 @@ public class SnapshotDataKafkaContainerManager {
             }
 
             ContainerProperties properties = new ContainerProperties(topic);
+            properties.setObservationRegistry(observationRegistry);
+            properties.setObservationEnabled(true);
             properties.setGroupId(groupPrefix + "-snapshot-data-" + generationId);
             properties.setAckMode(ContainerProperties.AckMode.RECORD);
             properties.setConsumerRebalanceListener(new ConsumerAwareRebalanceListener() {
