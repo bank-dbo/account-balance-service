@@ -18,6 +18,7 @@ public class SnapshotDataKafkaErrorConfiguration {
         // Pause the listener container during retries so the consumer thread keeps polling
         // and heartbeating without busy-waiting on the failed database operation.
         return new DefaultErrorHandler(
+                null,
                 new FixedBackOff(1_000L, Long.MAX_VALUE),
                 backOffHandler
         );
