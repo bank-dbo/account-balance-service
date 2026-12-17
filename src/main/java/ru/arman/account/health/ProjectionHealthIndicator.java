@@ -69,7 +69,7 @@ public class ProjectionHealthIndicator implements HealthIndicator {
                     .build();
         }
 
-        if (!projectionLagMonitor.isMeasurementFresh()) {
+        if (!projectionLagMonitor.isMeasurementFresh(generationId)) {
             return Health.status("DEGRADED")
                     .withDetail("generationId", generationId)
                     .withDetail("reason", "Active projection Kafka lag measurement is unavailable or stale")
