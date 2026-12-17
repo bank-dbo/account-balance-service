@@ -36,10 +36,11 @@ public class KafkaAvailabilityHealthIndicator implements HealthIndicator {
                 throw new IllegalStateException("Kafka returned no broker nodes");
             }
             boolean wasAvailable = available;
+            boolean wasChecked = checked;
             available = true;
             lastError = null;
             checked = true;
-            if (!wasAvailable && checked) {
+            if (!wasAvailable && wasChecked) {
                 log.info("Kafka broker connectivity has been restored");
             }
         } catch (Exception exception) {
