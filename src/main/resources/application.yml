@@ -79,7 +79,6 @@ app:
       measurement-max-age: ${ACCOUNT_STATE_KAFKA_LAG_MEASUREMENT_MAX_AGE:30s}
     consumer:
       stall-timeout: ${ACCOUNT_STATE_KAFKA_CONSUMER_STALL_TIMEOUT:30s}
-    consumer:
       generation-group-prefix: ${ACCOUNT_STATE_GENERATION_CONSUMER_GROUP_PREFIX:account-balance-service}
       assignment-timeout: ${ACCOUNT_STATE_KAFKA_CONSUMER_ASSIGNMENT_TIMEOUT:30s}
       stop-timeout: ${ACCOUNT_STATE_KAFKA_CONSUMER_STOP_TIMEOUT:10s}
