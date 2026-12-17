@@ -209,3 +209,25 @@ Kafka container assignment and shutdown use separate timeouts. The default parti
 The live projection, snapshot-control, and snapshot-data container managers stop their managed containers during application destruction. Because shutdown is sequential across managers and may include both active and building generations, the Compose service uses a 90-second `stop_grace_period`. Spring's graceful web shutdown phase remains 10 seconds; the longer container grace period gives the Kafka listener containers time to finish their current listener invocation and stop before Docker sends SIGKILL.
 
 Environment overrides: `ACCOUNT_STATE_KAFKA_CONSUMER_ASSIGNMENT_TIMEOUT` and `ACCOUNT_STATE_KAFKA_CONSUMER_STOP_TIMEOUT`. Keep the Docker `stop_grace_period` comfortably above the worst-case cumulative stop time across all running listener containers.
+
+
+## Active projection lag monitoring
+
+DBO periodically compares the durable next offset stored for every active-generation live partition with the current Kafka end offset. Lag is calculated as `endOffset - nextOffsetToProcess`; the monitor does not use consumer-group committed offsets because the PostgreSQL checkpoint is the authoritative position for this projection.
+
+The maximum allowed lag defaults to 1,000 records **per partition**. The check runs every five seconds and Kafka AdminClient requests use a ten-second timeout. If any active partition exceeds the configured threshold, DBO marks the active generation `DEGRADED`; REST account and balance reads return HTTP 503 rather than serving a projection known to be too far behind the ABS event stream.
+
+When every partition returns to or below the threshold, the monitor clears only its own `KAFKA_LAG:` degradation. It does not clear a Kafka stream-integrity failure or an unresolved DLT incident. A pending DLT incident is checked before restoring `HEALTHY`. The integrity monitor may replace a lag reason with a stronger history/topology integrity reason, which requires a full projection rebuild.
+
+Metrics are exposed at `/actuator/prometheus`:
+
+- `account_balance_kafka_consumer_lag` — unprocessed records per partition, tagged by topic and partition.
+- `account_balance_kafka_consumer_lag_total` — total unprocessed records across active live partitions.
+
+Configuration:
+
+- `ACCOUNT_STATE_KAFKA_MAX_LAG_RECORDS` — maximum permitted lag per partition; default `1000`.
+- `ACCOUNT_STATE_KAFKA_LAG_CHECK_INTERVAL` — monitoring interval; default `5000` ms.
+- `ACCOUNT_STATE_KAFKA_LAG_ADMIN_TIMEOUT` — Kafka metadata/offset request timeout; default `10s`.
+
+The record-count threshold is an operational guardrail, not a strict age-of-data SLA. The same record lag can represent very different staleness durations at different event rates; production thresholds should be tuned using observed traffic and business freshness requirements. A temporary Kafka metadata/offset-query failure does not automatically degrade or restore projection health; the monitor logs the failure and retries at the next interval.
