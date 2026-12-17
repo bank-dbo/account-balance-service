@@ -4,9 +4,7 @@ import java.nio.charset.StandardCharsets;
 import java.sql.SQLException;
 import java.sql.SQLRecoverableException;
 import java.sql.SQLTransientConnectionException;
-import java.sql.SQLNonTransientConnectionException;
 import java.util.UUID;
-import org.springframework.dao.DataAccessResourceFailureException;
 import lombok.RequiredArgsConstructor;
 import org.apache.kafka.common.TopicPartition;
 import org.apache.kafka.common.header.internals.RecordHeaders;
@@ -67,16 +65,17 @@ public class ProjectionDltErrorHandlerFactory {
     private boolean isTransientDatabaseConnectivityFailure(Throwable throwable) {
         Throwable current = throwable;
         while (current != null) {
-            if (current instanceof DataAccessResourceFailureException
-                    || current instanceof SQLRecoverableException
-                    || current instanceof SQLTransientConnectionException
-                    || current instanceof SQLNonTransientConnectionException) {
-                return true;
-            }
-
             if (current instanceof SQLException sqlException) {
                 String sqlState = sqlException.getSQLState();
-                if (sqlState != null && sqlState.startsWith("08")) {
+
+                // SQLState class 08 is the JDBC-defined connection-exception class.
+                if (sqlState != null) {
+                    if (sqlState.startsWith("08")) {
+                        return true;
+                    }
+                } else if (sqlException instanceof SQLTransientConnectionException
+                        || sqlException instanceof SQLRecoverableException) {
+                    // Some drivers do not provide SQLState for recoverable connection failures.
                     return true;
                 }
             }
