@@ -53,7 +53,7 @@ A deleted account is returned as a tombstone while ABS retains the account ident
 - `NOT_FOUND`: account is unknown or not owned by the supplied customer; DBO returns HTTP 404. Do not retry.
 - `UNAVAILABLE` / `DEADLINE_EXCEEDED`: ABS lookup is temporarily unavailable; DBO returns HTTP 503. The REST caller may retry the request.
 - Other unexpected gRPC failures are mapped by DBO to HTTP 502.
-- Invalid ABS payloads, same-version/different-payload conflicts, and attempts to resurrect a deleted account are treated as upstream contract violations and return HTTP 502. The response is not persisted.
+- Invalid ABS payloads, same-version/different-payload conflicts, an ownership mismatch between the response and an existing local account row, and attempts to resurrect a deleted account are treated as upstream contract violations and return HTTP 502. The response is not persisted.
 - DBO performs one bounded gRPC call per REST request, using the configured deadline. It does not run an automatic in-request retry loop. This keeps request latency bounded and leaves retry timing to the REST caller.
 - The projection write is one PostgreSQL transaction. If validation or persistence fails, the transaction is rolled back; no partial account, balance, or restrictions state is committed.
 - A repeated REST request is safe: the independent account, balance, and restrictions versions prevent older data from replacing newer projection state, and same-version payload conflicts are rejected.
