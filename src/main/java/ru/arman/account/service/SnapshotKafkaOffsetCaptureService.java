@@ -51,7 +51,8 @@ public class SnapshotKafkaOffsetCaptureService {
             return;
         }
 
-        Map<Integer, Long> liveOffsets = latestOffsets(liveTopic);
+        TopicOffsets liveTopicOffsets = latestTopicOffsets(liveTopic);
+        Map<Integer, Long> liveOffsets = liveTopicOffsets.offsets();
         Map<Integer, Long> dataOffsets = latestOffsets(snapshotDataTopic);
         Map<Integer, Long> controlOffsets = latestOffsets(snapshotControlTopic);
 
@@ -62,9 +63,9 @@ public class SnapshotKafkaOffsetCaptureService {
         requestRepository.save(request);
 
         List<ProjectionGenerationPartitionProgressEntity> progress = new ArrayList<>();
-        addProgress(progress, request.getGenerationId(), liveTopic, liveOffsets);
-        addProgress(progress, request.getGenerationId(), snapshotDataTopic, dataOffsets);
-        addProgress(progress, request.getGenerationId(), snapshotControlTopic, controlOffsets);
+        addProgress(progress, request.getGenerationId(), liveTopic, liveOffsets, liveTopicOffsets.topicId());
+        addProgress(progress, request.getGenerationId(), snapshotDataTopic, dataOffsets, null);
+        addProgress(progress, request.getGenerationId(), snapshotControlTopic, controlOffsets, null);
         progressRepository.saveAll(progress);
         dataOffsets.forEach((partitionId, startOffset) -> {
             ProjectionSnapshotPartitionId id =
@@ -82,6 +83,10 @@ public class SnapshotKafkaOffsetCaptureService {
     }
 
     private Map<Integer, Long> latestOffsets(String topic) {
+        return latestTopicOffsets(topic).offsets();
+    }
+
+    private TopicOffsets latestTopicOffsets(String topic) {
         try {
             var descriptions = adminClient.describeTopics(List.of(topic))
                     .allTopicNames().get(10, TimeUnit.SECONDS);
@@ -99,7 +104,7 @@ public class SnapshotKafkaOffsetCaptureService {
 
             Map<Integer, Long> result = new LinkedHashMap<>();
             offsets.forEach((partition, offset) -> result.put(partition.partition(), offset.offset()));
-            return Map.copyOf(result);
+            return new TopicOffsets(description.topicId().toString(), Map.copyOf(result));
         } catch (Exception exception) {
             throw new IllegalStateException("Cannot capture Kafka end offsets for topic " + topic, exception);
         }
@@ -109,18 +114,29 @@ public class SnapshotKafkaOffsetCaptureService {
             List<ProjectionGenerationPartitionProgressEntity> target,
             UUID generationId,
             String topic,
-            Map<Integer, Long> offsets
+            Map<Integer, Long> offsets,
+            String topicId
     ) {
         offsets.forEach((partition, offset) -> {
             ProjectionGenerationPartitionProgressId id =
                     new ProjectionGenerationPartitionProgressId(generationId, topic, partition);
-            if (!progressRepository.existsById(id)) {
-                ProjectionGenerationPartitionProgressEntity entity =
-                        new ProjectionGenerationPartitionProgressEntity();
+            ProjectionGenerationPartitionProgressEntity entity = progressRepository.findById(id)
+                    .orElseGet(ProjectionGenerationPartitionProgressEntity::new);
+            if (entity.getId() == null) {
                 entity.setId(id);
                 entity.setNextOffsetToProcess(offset);
-                target.add(entity);
             }
+            if (topicId != null) {
+                if (entity.getTopicId() != null && !entity.getTopicId().equals(topicId)) {
+                    throw new IllegalStateException("Kafka topic identity changed while capturing offsets for "
+                            + topic + "; a fresh projection generation is required");
+                }
+                entity.setTopicId(topicId);
+            }
+            target.add(entity);
         });
+    }
+
+    private record TopicOffsets(String topicId, Map<Integer, Long> offsets) {
     }
 }
