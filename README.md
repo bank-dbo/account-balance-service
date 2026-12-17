@@ -130,16 +130,16 @@ Build and runtime verification are intentionally not run as part of repository e
 
 ## Active projection lag guardrail
 
-The service monitors durable Kafka offsets for the active projection every five seconds. If any live partition is more than 1,000 records behind the Kafka end offset, the active projection becomes `DEGRADED` and REST reads return HTTP 503. It automatically returns to `HEALTHY` after lag falls below the threshold only when no unresolved DLT incidents or stronger integrity failures remain.
+The service monitors durable Kafka offsets for the active projection every five seconds. If any live partition has an offset distance greater than 1,000 from the Kafka end offset, the active projection becomes `DEGRADED` and REST reads return HTTP 503. It automatically returns to `HEALTHY` after lag falls below the threshold only when no unresolved DLT incidents or stronger integrity failures remain.
 
 Prometheus metrics:
 
 - `account_balance_kafka_consumer_lag` — lag per topic partition.
-- `account_balance_kafka_consumer_lag_records` — total active projection lag.
+- `account_balance_kafka_consumer_lag_records` — total active projection offset distance.
 - `account_balance_kafka_consumer_lag_threshold` — configured maximum lag per partition.
 - `account_balance_kafka_consumer_lag_measurement_available` — `1` when the latest lag measurement completed successfully, otherwise `0`.
 - `account_balance_kafka_consumer_lag_measurement_last_success_timestamp` — Unix timestamp (seconds) of the last successful lag measurement.
 
 A separate Grafana alert fires if measurement availability is `0` or the last successful measurement is older than 30 seconds. A missing/stale measurement does not overwrite the generation's health reason, but it does make the projection health/readiness indicator degraded and blocks REST reads until measurement recovers.
 
-The threshold is configurable per partition with `ACCOUNT_STATE_KAFKA_MAX_LAG_RECORDS` (default `1000`). Monitoring interval, Kafka AdminClient timeout and maximum measurement age are configurable with `ACCOUNT_STATE_KAFKA_LAG_CHECK_INTERVAL` (default `5000` ms), `ACCOUNT_STATE_KAFKA_LAG_ADMIN_TIMEOUT` (default `10s`) and `ACCOUNT_STATE_KAFKA_LAG_MEASUREMENT_MAX_AGE` (default `30s`). The record threshold is not a time-based freshness SLA; tune it using measured event rates. See [active projection lag monitoring](docs/snapshot-kafka-contract.md#active-projection-lag-monitoring).
+The threshold is configurable per partition with `ACCOUNT_STATE_KAFKA_MAX_LAG_RECORDS` (default `1000`). Monitoring interval, Kafka AdminClient timeout and maximum measurement age are configurable with `ACCOUNT_STATE_KAFKA_LAG_CHECK_INTERVAL` (default `5000` ms), `ACCOUNT_STATE_KAFKA_LAG_ADMIN_TIMEOUT` (default `10s`) and `ACCOUNT_STATE_KAFKA_LAG_MEASUREMENT_MAX_AGE` (default `30s`). The threshold is an offset-distance guardrail, not an exact count of application events or a time-based freshness SLA; tune it using measured event rates. See [active projection lag monitoring](docs/snapshot-kafka-contract.md#active-projection-lag-monitoring).
