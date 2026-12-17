@@ -276,7 +276,23 @@ public class GrpcAccountProjectionWriter {
     }
 
     private Instant toInstant(boolean present, Timestamp timestamp) {
-        return present ? Instant.ofEpochSecond(timestamp.getSeconds(), timestamp.getNanos()) : null;
+        if (!present) {
+            return null;
+        }
+        if (timestamp == null
+                || timestamp.getSeconds() < -62135596800L
+                || timestamp.getSeconds() > 253402300799L
+                || timestamp.getNanos() < 0
+                || timestamp.getNanos() > 999999999) {
+            throw new ResponseStatusException(
+                    HttpStatus.BAD_GATEWAY, "ABS returned an invalid timestamp");
+        }
+        try {
+            return Instant.ofEpochSecond(timestamp.getSeconds(), timestamp.getNanos());
+        } catch (java.time.DateTimeException | ArithmeticException exception) {
+            throw new ResponseStatusException(
+                    HttpStatus.BAD_GATEWAY, "ABS returned an invalid timestamp", exception);
+        }
     }
 
     private void lockAccount(UUID generationId, UUID accountId) {
