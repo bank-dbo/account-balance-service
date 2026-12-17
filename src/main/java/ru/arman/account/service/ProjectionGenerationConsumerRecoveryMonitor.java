@@ -16,7 +16,13 @@ import ru.arman.account.repository.ProjectionGenerationRepository;
 @Slf4j
 public class ProjectionGenerationConsumerRecoveryMonitor {
     private static final String CONTROL_KEY = "ACCOUNT_STATE";
-    private static final Set<String> BUILDING_CONSUMER_STATUSES = Set.of("CATCHING_UP", "READY_TO_ACTIVATE");
+    private static final Set<String> BUILDING_CONSUMER_STATUSES = Set.of(
+            "SNAPSHOT_REQUESTED",
+            "SNAPSHOT_LOADING",
+            "SNAPSHOT_VALIDATING",
+            "CATCHING_UP",
+            "READY_TO_ACTIVATE"
+    );
 
     private final ProjectionControlRepository controlRepository;
     private final ProjectionGenerationRepository generationRepository;
