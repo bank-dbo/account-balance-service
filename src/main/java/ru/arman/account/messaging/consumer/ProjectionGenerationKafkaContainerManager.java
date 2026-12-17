@@ -38,6 +38,7 @@ public class ProjectionGenerationKafkaContainerManager {
     private final ProjectionPartitionCheckpointGuard checkpointGuard;
     private final String topic;
     private final String groupPrefix;
+    private final Duration assignmentTimeout;
     private final Duration stopTimeout;
     private final ConcurrentMap<UUID, ConcurrentMessageListenerContainer<Object, Object>> containers =
             new ConcurrentHashMap<>();
@@ -52,7 +53,8 @@ public class ProjectionGenerationKafkaContainerManager {
             ProjectionPartitionCheckpointGuard checkpointGuard,
             @Value("${app.kafka.topics.account-state-updates:account-state-updates}") String topic,
             @Value("${app.kafka.consumer.generation-group-prefix:account-balance-service}") String groupPrefix,
-            @Value("${app.kafka.consumer.stop-timeout:30s}") Duration stopTimeout
+            @Value("${app.kafka.consumer.assignment-timeout:30s}") Duration assignmentTimeout,
+            @Value("${app.kafka.consumer.stop-timeout:10s}") Duration stopTimeout
     ) {
         this.consumerFactory = consumerFactory;
         this.dltErrorHandlerFactory = dltErrorHandlerFactory;
@@ -62,6 +64,7 @@ public class ProjectionGenerationKafkaContainerManager {
         this.checkpointGuard = checkpointGuard;
         this.topic = topic;
         this.groupPrefix = groupPrefix;
+        this.assignmentTimeout = assignmentTimeout;
         this.stopTimeout = stopTimeout;
     }
 
@@ -157,7 +160,7 @@ public class ProjectionGenerationKafkaContainerManager {
             container.setBeanName("projection-generation-" + generationId);
             container.start();
             try {
-                if (!assigned.await(stopTimeout.toMillis(), TimeUnit.MILLISECONDS)) {
+                if (!assigned.await(assignmentTimeout.toMillis(), TimeUnit.MILLISECONDS)) {
                     stopContainerAndWait(generationId, container);
                     throw new IllegalStateException("Timed out waiting for live-topic partition assignment for "
                             + generationId);
