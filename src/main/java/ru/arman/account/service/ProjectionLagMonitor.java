@@ -27,6 +27,7 @@ import org.springframework.stereotype.Component;
 import org.springframework.http.HttpStatus;
 import org.springframework.web.server.ResponseStatusException;
 import ru.arman.account.entity.ProjectionControlEntity;
+import ru.arman.account.messaging.consumer.ProjectionGenerationKafkaContainerManager;
 import ru.arman.account.repository.ProjectionControlRepository;
 import ru.arman.account.repository.ProjectionGenerationPartitionProgressRepository;
 
@@ -49,6 +50,7 @@ public class ProjectionLagMonitor {
     private final ProjectionControlRepository controlRepository;
     private final ProjectionGenerationPartitionProgressRepository progressRepository;
     private final ProjectionLagHealthService lagHealthService;
+    private final ProjectionGenerationKafkaContainerManager containerManager;
     private final MeterRegistry meterRegistry;
     private final AtomicLong totalLag = new AtomicLong();
     private final AtomicLong lagThreshold = new AtomicLong();
@@ -73,13 +75,17 @@ public class ProjectionLagMonitor {
     @Value("${app.kafka.consumer.stall-timeout:30s}")
     private Duration consumerStallTimeout;
 
+    @Value("${app.kafka.consumer.processing-timeout:5m}")
+    private Duration consumerProcessingTimeout;
+
     @PostConstruct
     public void registerMetrics() {
         if (maxAllowedLag < 1 || adminTimeout == null || adminTimeout.isNegative()
                 || adminTimeout.isZero() || measurementMaxAge == null
                 || measurementMaxAge.isNegative() || measurementMaxAge.isZero()
                 || consumerStallTimeout == null || consumerStallTimeout.isNegative()
-                || consumerStallTimeout.isZero()) {
+                || consumerStallTimeout.isZero() || consumerProcessingTimeout == null
+                || consumerProcessingTimeout.isNegative() || consumerProcessingTimeout.isZero()) {
             throw new IllegalArgumentException("Kafka lag threshold and monitor timeouts must be positive");
         }
         lagThreshold.set(maxAllowedLag);
@@ -206,14 +212,44 @@ public class ProjectionLagMonitor {
                 return;
             }
             maxPartitionLag = lagByPartition.values().stream().mapToLong(Long::longValue).max().orElse(0L);
-            Instant progressDeadline = Instant.now().minus(consumerStallTimeout);
+            Instant now = Instant.now();
+            Instant progressDeadline = now.minus(consumerStallTimeout);
+            Instant processingDeadline = now.minus(consumerProcessingTimeout);
             stalledPartitions = new HashSet<>();
             for (var progress : progressRows) {
                 int partitionId = progress.getId().getPartitionId();
-                long partitionLagValue = lagByPartition.get(partitionId);
+                if (lagByPartition.get(partitionId) == 0L) {
+                    continue;
+                }
+
+                var runtime = containerManager.getPartitionRuntimeState(generationId, liveTopic, partitionId);
+                if (!runtime.assigned()) {
+                    // A normal rebalance temporarily revokes partitions. Give Kafka the
+                    // configured stall interval to assign them again before degrading reads.
+                    if (runtime.unassignedAt() != null
+                            && runtime.unassignedAt().isBefore(progressDeadline)) {
+                        stalledPartitions.add(partitionId);
+                    }
+                    continue;
+                }
+
+                if (runtime.processingStartedAt() != null) {
+                    // A slow but active handler is not a stalled consumer until its
+                    // independent maximum processing duration has elapsed.
+                    if (runtime.processingStartedAt().isBefore(processingDeadline)) {
+                        stalledPartitions.add(partitionId);
+                    }
+                    continue;
+                }
+
                 Instant lastProgressAt = progress.getUpdatedAt();
-                if (partitionLagValue > 0L
-                        && (lastProgressAt == null || lastProgressAt.isBefore(progressDeadline))) {
+                // Reassignment starts a fresh grace period; an old checkpoint timestamp
+                // from before the rebalance must not cause an immediate false positive.
+                if (runtime.lastAssignedAt() != null
+                        && (lastProgressAt == null || runtime.lastAssignedAt().isAfter(lastProgressAt))) {
+                    lastProgressAt = runtime.lastAssignedAt();
+                }
+                if (lastProgressAt == null || lastProgressAt.isBefore(progressDeadline)) {
                     stalledPartitions.add(partitionId);
                 }
             }
@@ -241,9 +277,9 @@ public class ProjectionLagMonitor {
         }
 
         log.debug("Active projection Kafka lag: generation={}, maxPartitionLag={}, totalLag={}, threshold={}, "
-                        + "stalledPartitions={}, stallTimeout={}",
+                        + "stalledPartitions={}, stallTimeout={}, processingTimeout={}",
                 generationId, maxPartitionLag, observedTotalLag, maxAllowedLag,
-                stalledPartitions, consumerStallTimeout);
+                stalledPartitions, consumerStallTimeout, consumerProcessingTimeout);
     }
 
     private void updateMetrics(Map<Integer, Long> lagByPartition, long observedTotalLag) {
