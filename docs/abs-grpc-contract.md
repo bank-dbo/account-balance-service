@@ -82,6 +82,8 @@ For gRPC persistence, the active-generation control row is acquired with a share
 
 Concurrent REST requests for the same account may issue duplicate read-only ABS RPCs before either response is persisted. This is safe because the projection writer serializes the writes by account and applies independent version checks. It may add avoidable ABS load under a burst; cross-instance request coalescing is intentionally not implemented in this phase and should be considered only if production metrics show it is necessary.
 
+The single-account REST query methods run without an enclosing PostgreSQL transaction (`NOT_SUPPORTED`). This is intentional: the ABS network call must not hold a DBO database transaction or checked-out connection while waiting on the remote deadline. Repository reads remain short-lived, and the actual projection upsert is performed separately in its own transaction after the gRPC response arrives. The account list endpoint remains a read-only transaction because it never calls ABS.
+
 The lookup does not write processed-event records and does not advance Kafka offsets, snapshot offsets, partition progress, or catch-up watermarks. The next full Kafka snapshot remains responsible for rebuilding every account in a new projection generation.
 
 The account list endpoint is projection-only; it does not fan out gRPC requests.
