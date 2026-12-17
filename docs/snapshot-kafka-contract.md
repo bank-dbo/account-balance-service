@@ -215,14 +215,14 @@ Environment overrides: `ACCOUNT_STATE_KAFKA_CONSUMER_ASSIGNMENT_TIMEOUT` and `AC
 
 DBO periodically compares the durable next offset stored for every active-generation live partition with the current Kafka end offset. Lag is calculated as `endOffset - nextOffsetToProcess`; the monitor does not use consumer-group committed offsets because the PostgreSQL checkpoint is the authoritative position for this projection.
 
-The maximum allowed lag defaults to 1,000 records **per partition**. The check runs every five seconds and Kafka AdminClient requests use a ten-second timeout. If any active partition exceeds the configured threshold, DBO marks the active generation `DEGRADED`; REST account and balance reads return HTTP 503 rather than serving a projection known to be too far behind the ABS event stream.
+The maximum allowed lag defaults to 1,000 Kafka offset units **per partition**. The check runs every five seconds and Kafka AdminClient requests use a ten-second timeout. If any active partition exceeds the configured threshold, DBO marks the active generation `DEGRADED`; REST account and balance reads return HTTP 503 rather than serving a projection known to be too far behind the ABS event stream.
 
 When every partition returns to or below the threshold, the monitor clears only its own `KAFKA_LAG:` degradation. It does not clear a Kafka stream-integrity failure or an unresolved DLT incident. A pending DLT incident is checked before restoring `HEALTHY`. The integrity monitor may replace a lag reason with a stronger history/topology integrity reason, which requires a full projection rebuild.
 
 Metrics are exposed at `/actuator/prometheus`:
 
-- `account_balance_kafka_consumer_lag` — unprocessed records per partition, tagged by topic and partition.
-- `account_balance_kafka_consumer_lag_records` — total unprocessed records across active live partitions.
+- `account_balance_kafka_consumer_lag` — Kafka offset distance per partition, tagged by topic and partition.
+- `account_balance_kafka_consumer_lag_records` — total Kafka offset distance across active live partitions.
 - `account_balance_kafka_consumer_lag_threshold` — configured maximum lag per partition, exported with the live topic label.
 
 Configuration:
@@ -231,7 +231,7 @@ Configuration:
 - `ACCOUNT_STATE_KAFKA_LAG_CHECK_INTERVAL` — monitoring interval; default `5000` ms.
 - `ACCOUNT_STATE_KAFKA_LAG_ADMIN_TIMEOUT` — Kafka metadata/offset request timeout; default `10s`.
 
-The record-count threshold is an operational guardrail, not a strict age-of-data SLA. The same record lag can represent very different staleness durations at different event rates; production thresholds should be tuned using observed traffic and business freshness requirements. A temporary Kafka metadata/offset-query failure does not automatically degrade or restore projection health; the monitor logs the failure and retries at the next interval.
+The offset-distance threshold is an operational guardrail, not an exact event count or strict age-of-data SLA. The same record lag can represent very different staleness durations at different event rates; production thresholds should be tuned using observed traffic and business freshness requirements. A temporary Kafka metadata/offset-query failure does not automatically degrade or restore projection health; the monitor logs the failure and retries at the next interval.
 
 
 ### Lag measurement availability and freshness
