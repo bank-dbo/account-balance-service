@@ -13,4 +13,8 @@ public interface ProjectionControlRepository extends JpaRepository<ProjectionCon
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     @Query("select control from ProjectionControlEntity control where control.controlKey = :controlKey")
     Optional<ProjectionControlEntity> findByControlKeyForUpdate(@Param("controlKey") String controlKey);
+
+    @Lock(LockModeType.PESSIMISTIC_READ)
+    @Query("select control from ProjectionControlEntity control where control.controlKey = :controlKey")
+    Optional<ProjectionControlEntity> findByControlKeyForShare(@Param("controlKey") String controlKey);
 }
