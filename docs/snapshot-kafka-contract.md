@@ -47,6 +47,7 @@ PostgreSQL is the durable incident store:
 - A `RESOLVED` incident remains as an audit/idempotency record, including its original payload and resolution details. This implementation does not automatically purge resolved incidents or repair audit records. Any future retention/pseudonymization policy must be approved against the bank's audit, legal and data-retention requirements before implementation; do not guess a universal retention period.
 - The DLT failure table has a restrictive foreign key to the projection generation, and the repair audit table has a restrictive foreign key to its failure record. Deleting a generation or failure row is therefore rejected while dependent DLT evidence exists; there is no cascade deletion of incident payloads during generation cleanup.
 - Database backups and point-in-time recovery must include both DLT failure and repair tables. Backup retention must be at least as protective as the approved incident/audit retention policy. A backup restore must preserve unresolved incident rows before consumers are allowed to resume.
+- The current development Compose setup uses a persistent PostgreSQL volume but does not define an automated backup job or backup schedule. A persistent volume is not a backup; production deployment must add and monitor PostgreSQL backups/PITR before relying on this incident-retention policy.
 
 Do not delete unresolved incident rows or their payloads as a substitute for DLT retention management. Do not use manual SQL deletion or cascade-based generation cleanup to clear DLT incidents.
 
