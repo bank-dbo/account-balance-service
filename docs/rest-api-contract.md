@@ -59,7 +59,7 @@ If the account is already present locally (including a deleted tombstone or a ro
 - `401` — missing/invalid authentication.
 - `403` — authenticated token lacks a valid `customerId` claim.
 - `404` — account absent, foreign, or balance projection absent.
-- `503` — active projection is not synchronized or is degraded/unavailable; PostgreSQL is temporarily unavailable or a transient database lock cannot be acquired; ABS is unavailable or the configured outbound gRPC concurrency limit is exhausted.
+- `503` — active projection is not synchronized or is degraded/unavailable; Kafka is unavailable and projection freshness cannot be guaranteed; PostgreSQL is temporarily unavailable or a transient database lock cannot be acquired; ABS is unavailable or the configured outbound gRPC concurrency limit is exhausted.
 
 ## Request timeout and shutdown behavior
 
