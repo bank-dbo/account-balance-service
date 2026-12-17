@@ -2,6 +2,7 @@ package ru.arman.account.service;
 
 import io.micrometer.core.instrument.Gauge;
 import io.micrometer.core.instrument.MeterRegistry;
+import jakarta.annotation.PostConstruct;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.Map;
@@ -48,6 +49,17 @@ public class ProjectionLagMonitor {
 
     @Value("${app.kafka.lag.admin-timeout:10s}")
     private java.time.Duration adminTimeout;
+
+    @PostConstruct
+    public void registerTotalLagMetric() {
+        if (maxAllowedLag < 1 || adminTimeout == null || adminTimeout.isNegative()
+                || adminTimeout.isZero()) {
+            throw new IllegalArgumentException("Kafka lag threshold and AdminClient timeout must be positive");
+        }
+        Gauge.builder(TOTAL_LAG_METRIC, totalLag, AtomicLong::doubleValue)
+                .description("Total unprocessed Kafka records across active account projection partitions")
+                .register(meterRegistry);
+    }
 
     @Scheduled(fixedDelayString = "${app.kafka.lag.check-interval:5000}")
     public void monitorActiveProjectionLag() {
@@ -133,10 +145,6 @@ public class ProjectionLagMonitor {
 
     private void updateMetrics(Map<Integer, Long> lagByPartition, long observedTotalLag) {
         totalLag.set(observedTotalLag);
-        Gauge.builder(TOTAL_LAG_METRIC, totalLag, AtomicLong::doubleValue)
-                .description("Total unprocessed Kafka records across active account projection partitions")
-                .register(meterRegistry);
-
         Set<Integer> activePartitions = lagByPartition.keySet();
         for (var entry : lagByPartition.entrySet()) {
             AtomicLong value = partitionLag.computeIfAbsent(entry.getKey(), partitionId -> {
