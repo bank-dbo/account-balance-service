@@ -21,6 +21,9 @@ public class ProjectionGenerationPartitionProgressEntity {
     @Column(name = "next_offset_to_process", nullable = false)
     private Long nextOffsetToProcess;
 
+    @Column(name = "topic_id", length = 64)
+    private String topicId;
+
     @Column(name = "updated_at", nullable = false, insertable = false, updatable = false)
     private Instant updatedAt;
 }
