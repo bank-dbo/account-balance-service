@@ -8,6 +8,7 @@ import org.apache.kafka.common.TopicPartition;
 import org.apache.kafka.common.header.internals.RecordHeaders;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.kafka.core.KafkaTemplate;
+import org.springframework.kafka.listener.BackOffHandler;
 import org.springframework.kafka.listener.DefaultErrorHandler;
 import org.springframework.kafka.listener.DeadLetterPublishingRecoverer;
 import org.springframework.stereotype.Component;
@@ -19,6 +20,7 @@ import ru.arman.account.service.ProjectionDltFailureService;
 public class ProjectionDltErrorHandlerFactory {
     private final KafkaTemplate<String, Object> dltKafkaTemplate;
     private final ProjectionDltFailureService dltFailureService;
+    private final BackOffHandler backOffHandler;
 
     @Value("${app.kafka.topics.account-state-updates-dlt:account-state-updates.DLT}")
     private String dltTopic;
@@ -46,7 +48,8 @@ public class ProjectionDltErrorHandlerFactory {
                     recoverer.accept(record, exception);
                     dltFailureService.recordFailure(generationId, record, exception);
                 },
-                new FixedBackOff(1_000L, 3L)
+                new FixedBackOff(1_000L, 3L),
+                backOffHandler
         );
         errorHandler.setBackOffFunction((record, exception) ->
                 hasCause(exception, DataAccessResourceFailureException.class)
