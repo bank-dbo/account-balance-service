@@ -40,6 +40,7 @@ public class ProjectionDltReplayService {
     private static final String CATCHING_UP = "CATCHING_UP";
     private static final String READY_TO_ACTIVATE = "READY_TO_ACTIVATE";
 
+    private final PostgresLockTimeoutConfigurer lockTimeoutConfigurer;
     private final ProjectionGenerationDltFailureRepository failureRepository;
     private final ProjectionGenerationDltRepairRepository repairRepository;
     private final ProjectionGenerationRepository generationRepository;
@@ -100,6 +101,8 @@ public class ProjectionDltReplayService {
         if (generationId == null || topic == null || topic.isBlank() || partition < 0 || offset < 0) {
             throw new IllegalArgumentException("Generation and original Kafka record position are required");
         }
+
+        lockTimeoutConfigurer.apply();
 
         // Always lock the generation before the DLT row. Failure recording uses the same
         // lock order, preventing a generation-row/DLT-row deadlock during concurrent recovery.
