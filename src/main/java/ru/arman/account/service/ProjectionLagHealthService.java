@@ -37,9 +37,11 @@ public class ProjectionLagHealthService {
 
         boolean lagDegraded = generation.getHealthReason() != null
                 && generation.getHealthReason().startsWith(LAG_HEALTH_REASON_PREFIX);
+        boolean dltDegraded = generation.getHealthReason() != null
+                && generation.getHealthReason().startsWith("DLT:");
 
         if (maxLag > maxAllowedLag) {
-            if (HEALTHY.equals(generation.getHealthStatus()) || lagDegraded) {
+            if (HEALTHY.equals(generation.getHealthStatus()) || lagDegraded || dltDegraded) {
                 generation.setHealthStatus(DEGRADED);
                 generation.setHealthReason(LAG_HEALTH_REASON_PREFIX
                         + " maximum partition lag is " + maxLag
