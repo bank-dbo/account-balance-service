@@ -65,6 +65,7 @@ public class LiveTopicPartitionConsistencyMonitor {
                 return;
             }
 
+            String actualTopicId = description.topicId().toString();
             Set<Integer> actualPartitions = description.partitions().stream()
                     .map(partition -> partition.partition())
                     .collect(Collectors.toSet());
@@ -81,20 +82,41 @@ public class LiveTopicPartitionConsistencyMonitor {
             }
 
             Map<TopicPartition, OffsetSpec> earliestRequests = new HashMap<>();
+            Map<TopicPartition, OffsetSpec> endRequests = new HashMap<>();
             for (Integer partitionId : actualPartitions) {
-                earliestRequests.put(new TopicPartition(liveTopic, partitionId), OffsetSpec.earliest());
+                TopicPartition partition = new TopicPartition(liveTopic, partitionId);
+                earliestRequests.put(partition, OffsetSpec.earliest());
+                endRequests.put(partition, OffsetSpec.latest());
             }
             var earliestOffsets = adminClient.listOffsets(earliestRequests).all()
+                    .get(10, TimeUnit.SECONDS);
+            var endOffsets = adminClient.listOffsets(endRequests).all()
                     .get(10, TimeUnit.SECONDS);
 
             for (var progress : progressRows) {
                 int partitionId = progress.getId().getPartitionId();
                 TopicPartition topicPartition = new TopicPartition(liveTopic, partitionId);
                 long earliestAvailableOffset = earliestOffsets.get(topicPartition).offset();
+                long endOffset = endOffsets.get(topicPartition).offset();
                 Long nextOffsetToProcess = progress.getNextOffsetToProcess();
+
+                if (progress.getTopicId() == null || !actualTopicId.equals(progress.getTopicId())) {
+                    degrade(generation, "Kafka topic identity changed for partition " + partitionId
+                            + "; persistedTopicId=" + progress.getTopicId()
+                            + ", actualTopicId=" + actualTopicId
+                            + ". A fresh full snapshot/rebuild is required.");
+                    return;
+                }
 
                 if (nextOffsetToProcess == null) {
                     degrade(generation, "durable next offset is null for partition " + partitionId);
+                    return;
+                }
+                if (nextOffsetToProcess > endOffset) {
+                    degrade(generation, "durable next offset is beyond Kafka end offset for partition "
+                            + partitionId + "; durableNextOffset=" + nextOffsetToProcess
+                            + ", endOffset=" + endOffset
+                            + ". Kafka topic may have been recreated; a fresh full snapshot/rebuild is required.");
                     return;
                 }
                 if (nextOffsetToProcess < earliestAvailableOffset) {
