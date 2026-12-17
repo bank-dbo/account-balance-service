@@ -30,12 +30,16 @@ public class SnapshotRequestPublisher {
     private final ru.arman.account.messaging.consumer.SnapshotDataKafkaContainerManager dataContainerManager;
     private final ru.arman.account.messaging.consumer.ProjectionGenerationKafkaContainerManager liveContainerManager;
     private final ru.arman.account.repository.ProjectionGenerationRepository generationRepository;
+    private final ru.arman.account.health.KafkaAvailabilityHealthIndicator kafkaAvailabilityHealthIndicator;
 
     @Value("${app.kafka.topics.account-state-snapshot-requests:account-state-snapshot-requests}")
     private String requestTopic;
 
     @Scheduled(fixedDelayString = "${app.kafka.snapshot-request-publish-interval:5000}")
     public void publishPendingRequests() {
+        if (!kafkaAvailabilityHealthIndicator.isAvailable()) {
+            return;
+        }
         for (ProjectionSnapshotRequestEntity request : requestRepository.findAllByStatusOrderByRequestedAtAsc(PENDING)) {
             try {
                 offsetCaptureService.capture(request.getRequestId());
