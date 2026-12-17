@@ -58,7 +58,7 @@ public class ProjectionGenerationConsumerRecoveryMonitor {
         } catch (RuntimeException exception) {
             // Keep the application alive; the next scheduled pass retries from durable DB offsets.
             log.error("Could not recover {} projection Kafka consumer for generation '{}'; retry scheduled",
-                    generationId, exception);
+                    role, generationId, exception);
         }
     }
 }
