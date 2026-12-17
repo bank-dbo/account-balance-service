@@ -80,7 +80,7 @@ public class ProjectionCatchUpService {
                             + liveUpdatesTopic + ":" + partitionId);
                 }
                 if (nextOffset < beginningOffset) {
-                    throw new IllegalStateException("Kafka history required by projection generation was deleted for "
+                    throw new ProjectionHistoryExpiredException("Kafka history required by projection generation was deleted for "
                             + liveUpdatesTopic + ":" + partitionId + " (next=" + nextOffset
                             + ", beginning=" + beginningOffset + "). A fresh snapshot is required.");
                 }
