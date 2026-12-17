@@ -187,3 +187,14 @@ The active projection consistency monitor periodically compares the stored topic
 A missing or changed topic UUID, a changed partition set, an earliest offset greater than the durable next offset, or a durable next offset beyond the current end offset means the existing projection can no longer be proven consistent. DBO marks the active generation `DEGRADED`; REST reads return HTTP 503. Recovery requires a fresh full snapshot into a new projection generation. DBO must not silently reset the saved offsets or continue from the new topic's beginning.
 
 The topic UUID check detects deletion and recreation under the same topic name even when the recreated topic has the same partition count and has already accumulated records. A transient Kafka metadata/list-offset failure is not treated as proof of data loss; the monitor logs it and retries the check.
+
+
+## Partition topology changes during a rebuild
+
+The active and building projection generations are checked independently. The active-generation consistency monitor compares the live topic partition set with the active generation's persisted checkpoints. The building-generation catch-up check performs the same partition-set comparison before calculating lag.
+
+If the live topic gains or loses partitions while a generation is being built, or the topic disappears, the building generation is failed with a history-integrity reason. Its live consumer is stopped immediately; the snapshot consumer cleanup monitor stops its snapshot consumers after observing the terminal generation state. The generation cannot reach `READY_TO_ACTIVATE` and cannot replace the active generation.
+
+The active generation is not silently adapted to the new partition layout either. Its consistency monitor marks it `DEGRADED`; REST reads return HTTP 503 because the DBO projection can no longer prove that it has consumed every account event in order. This remains true even if the building generation is discarded. Once the Kafka topic topology is stable, recovery requires starting a new full snapshot generation and allowing it to catch up against the current partition layout.
+
+A transient Kafka metadata or offset-query failure is not interpreted as a topology change. The monitor retries transient failures; only confirmed metadata mismatches or invalid durable offsets fail/degrade a generation.
