@@ -50,78 +50,78 @@ public class GrpcAccountProjectionWriter {
     ) {
         lockTimeoutConfigurer.apply();
         try {
-            validate(state, requestedAccountId, requestedCustomerId);
+                validate(state, requestedAccountId, requestedCustomerId);
 
-        ProjectionControlEntity control = projectionControlRepository.findByControlKeyForShare(CONTROL_KEY)
-                .orElseThrow(() -> new ResponseStatusException(
-                        HttpStatus.SERVICE_UNAVAILABLE, "Projection control is unavailable"));
-        if (!generationId.equals(control.getActiveGenerationId())) {
-            throw new ResponseStatusException(
-                    HttpStatus.SERVICE_UNAVAILABLE, "Active projection changed during ABS account lookup");
-        }
+            ProjectionControlEntity control = projectionControlRepository.findByControlKeyForShare(CONTROL_KEY)
+                    .orElseThrow(() -> new ResponseStatusException(
+                            HttpStatus.SERVICE_UNAVAILABLE, "Projection control is unavailable"));
+            if (!generationId.equals(control.getActiveGenerationId())) {
+                throw new ResponseStatusException(
+                        HttpStatus.SERVICE_UNAVAILABLE, "Active projection changed during ABS account lookup");
+            }
 
-        ProjectionGenerationEntity generation = generationRepository.findById(generationId)
-                .orElseThrow(() -> new ResponseStatusException(
-                        HttpStatus.SERVICE_UNAVAILABLE, "Active projection generation is missing"));
-        if (!"ACTIVE".equals(generation.getStatus()) || !"HEALTHY".equals(generation.getHealthStatus())) {
-            throw new ResponseStatusException(
-                    HttpStatus.SERVICE_UNAVAILABLE, "Active account projection is degraded or unavailable");
-        }
+            ProjectionGenerationEntity generation = generationRepository.findById(generationId)
+                    .orElseThrow(() -> new ResponseStatusException(
+                            HttpStatus.SERVICE_UNAVAILABLE, "Active projection generation is missing"));
+            if (!"ACTIVE".equals(generation.getStatus()) || !"HEALTHY".equals(generation.getHealthStatus())) {
+                throw new ResponseStatusException(
+                        HttpStatus.SERVICE_UNAVAILABLE, "Active account projection is degraded or unavailable");
+            }
 
-        lockAccount(generationId, requestedAccountId);
-        AccountEntity account = accountRepository.findByAccountIdAndGenerationIdForUpdate(
-                        requestedAccountId, generationId)
-                .orElseGet(AccountEntity::new);
-        boolean newAccountProjection = account.getAccountId() == null;
-        if (!newAccountProjection && !requestedCustomerId.equals(account.getCustomerId())) {
-            throw new ResponseStatusException(
-                    HttpStatus.BAD_GATEWAY, "ABS account ownership conflicts with the existing projection");
-        }
+            lockAccount(generationId, requestedAccountId);
+            AccountEntity account = accountRepository.findByAccountIdAndGenerationIdForUpdate(
+                            requestedAccountId, generationId)
+                    .orElseGet(AccountEntity::new);
+            boolean newAccountProjection = account.getAccountId() == null;
+            if (!newAccountProjection && !requestedCustomerId.equals(account.getCustomerId())) {
+                throw new ResponseStatusException(
+                        HttpStatus.BAD_GATEWAY, "ABS account ownership conflicts with the existing projection");
+            }
 
-        boolean incomingDeleted = state.getDeleted();
-        long incomingAccountVersion = state.getAccountVersion();
-        if (account.getAccountId() != null && account.isDeleted() && !incomingDeleted
-                && incomingAccountVersion > account.getAccountVersion()) {
-            throw new ResponseStatusException(
-                    HttpStatus.BAD_GATEWAY, "ABS attempted to resurrect a deleted accountId");
-        }
+            boolean incomingDeleted = state.getDeleted();
+            long incomingAccountVersion = state.getAccountVersion();
+            if (account.getAccountId() != null && account.isDeleted() && !incomingDeleted
+                    && incomingAccountVersion > account.getAccountVersion()) {
+                throw new ResponseStatusException(
+                        HttpStatus.BAD_GATEWAY, "ABS attempted to resurrect a deleted accountId");
+            }
 
-        if (newAccountProjection || incomingAccountVersion > account.getAccountVersion()) {
-            account.setGenerationId(generationId);
-            account.setAccountId(requestedAccountId);
-            account.setCustomerId(requestedCustomerId);
-            account.setAccountNumberMasked(state.getAccountNumberMasked());
-            account.setAccountType(state.getAccountType());
-            account.setCurrency(state.getCurrency());
-            account.setStatus(state.getStatus());
-            account.setOpenedAt(toInstant(state.hasOpenedAt(), state.getOpenedAt()));
-            account.setClosedAt(toInstant(state.hasClosedAt(), state.getClosedAt()));
-            account.setDeleted(incomingDeleted);
-            account.setDeletedAt(toInstant(state.hasDeletedAt(), state.getDeletedAt()));
-            account.setAccountVersion(incomingAccountVersion);
-            account.setAbsUpdatedAt(toInstant(true, state.getOccurredAt()));
-        } else if (incomingAccountVersion == account.getAccountVersion()
-                && !sameAccountState(account, state)) {
-            throw new ResponseStatusException(
-                    HttpStatus.BAD_GATEWAY, "ABS returned conflicting account data for the same accountVersion");
-        }
+            if (newAccountProjection || incomingAccountVersion > account.getAccountVersion()) {
+                account.setGenerationId(generationId);
+                account.setAccountId(requestedAccountId);
+                account.setCustomerId(requestedCustomerId);
+                account.setAccountNumberMasked(state.getAccountNumberMasked());
+                account.setAccountType(state.getAccountType());
+                account.setCurrency(state.getCurrency());
+                account.setStatus(state.getStatus());
+                account.setOpenedAt(toInstant(state.hasOpenedAt(), state.getOpenedAt()));
+                account.setClosedAt(toInstant(state.hasClosedAt(), state.getClosedAt()));
+                account.setDeleted(incomingDeleted);
+                account.setDeletedAt(toInstant(state.hasDeletedAt(), state.getDeletedAt()));
+                account.setAccountVersion(incomingAccountVersion);
+                account.setAbsUpdatedAt(toInstant(true, state.getOccurredAt()));
+            } else if (incomingAccountVersion == account.getAccountVersion()
+                    && !sameAccountState(account, state)) {
+                throw new ResponseStatusException(
+                        HttpStatus.BAD_GATEWAY, "ABS returned conflicting account data for the same accountVersion");
+            }
 
-        accountRepository.saveAndFlush(account);
+            accountRepository.saveAndFlush(account);
 
-        // A stale tombstone must not be interpreted as a complete live state without a balance.
-        if (incomingDeleted && !account.isDeleted()) {
-            return;
-        }
+            // A stale tombstone must not be interpreted as a complete live state without a balance.
+            if (incomingDeleted && !account.isDeleted()) {
+                return;
+            }
 
-        if (account.isDeleted()) {
-            balanceRepository.deleteByGenerationIdAndAccountId(generationId, requestedAccountId);
-            restrictionsRepository.deleteAllByGenerationIdAndAccountId(generationId, requestedAccountId);
-            return;
-        }
+            if (account.isDeleted()) {
+                balanceRepository.deleteByGenerationIdAndAccountId(generationId, requestedAccountId);
+                restrictionsRepository.deleteAllByGenerationIdAndAccountId(generationId, requestedAccountId);
+                return;
+            }
 
-        applyBalance(generationId, requestedAccountId, state);
-        applyRestrictions(generationId, requestedAccountId, account, state, newAccountProjection);
-            accountRepository.save(account);
+            applyBalance(generationId, requestedAccountId, state);
+            applyRestrictions(generationId, requestedAccountId, account, state, newAccountProjection);
+                accountRepository.save(account);
         } catch (PessimisticLockingFailureException exception) {
             throw new ResponseStatusException(
                     HttpStatus.SERVICE_UNAVAILABLE,
