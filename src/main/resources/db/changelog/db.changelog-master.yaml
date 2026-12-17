@@ -5,3 +5,5 @@ databaseChangeLog:
       file: db/changelog/changesets/002-create-sync-tables.yaml
   - include:
       file: db/changelog/changesets/003-add-snapshot-offsets.yaml
+  - include:
+      file: db/changelog/changesets/004-add-kafka-topic-identity.yaml
