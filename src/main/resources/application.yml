@@ -74,6 +74,8 @@ app:
     health-check-interval: ${ACCOUNT_STATE_KAFKA_HEALTH_CHECK_INTERVAL:5000}
     consumer:
       generation-group-prefix: ${ACCOUNT_STATE_GENERATION_CONSUMER_GROUP_PREFIX:account-balance-service}
+      assignment-timeout: ${ACCOUNT_STATE_KAFKA_CONSUMER_ASSIGNMENT_TIMEOUT:30s}
+      stop-timeout: ${ACCOUNT_STATE_KAFKA_CONSUMER_STOP_TIMEOUT:10s}
     topics:
       account-state-updates: ${ACCOUNT_STATE_UPDATES_TOPIC:account-state-updates}
       account-state-updates-dlt: ${ACCOUNT_STATE_UPDATES_DLT_TOPIC:account-state-updates.DLT}
