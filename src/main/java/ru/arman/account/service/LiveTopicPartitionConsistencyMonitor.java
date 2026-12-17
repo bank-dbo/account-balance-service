@@ -10,6 +10,8 @@ import lombok.extern.slf4j.Slf4j;
 import org.apache.kafka.clients.admin.AdminClient;
 import org.apache.kafka.clients.admin.OffsetSpec;
 import org.apache.kafka.common.TopicPartition;
+import org.apache.kafka.common.errors.UnknownTopicIdException;
+import org.apache.kafka.common.errors.UnknownTopicOrPartitionException;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Component;
@@ -60,8 +62,8 @@ public class LiveTopicPartitionConsistencyMonitor {
                     .allTopicNames().get(10, TimeUnit.SECONDS);
             var description = descriptions.get(liveTopic);
             if (description == null || description.partitions().isEmpty()) {
-                log.warn("Cannot verify live Kafka partition count: topic '{}' is missing or has no partitions",
-                        liveTopic);
+                degrade(generation, "live Kafka topic '" + liveTopic
+                        + "' is missing or has no partitions; a fresh full snapshot/rebuild is required.");
                 return;
             }
 
@@ -128,10 +130,27 @@ public class LiveTopicPartitionConsistencyMonitor {
                 }
             }
         } catch (Exception exception) {
-            // Kafka metadata unavailability is transient and is not proof of data loss.
+            if (isMissingTopic(exception)) {
+                degrade(generation, "live Kafka topic '" + liveTopic
+                        + "' does not exist; a fresh full snapshot/rebuild is required.");
+                return;
+            }
+            // Broker/network/authorization failures are not proof of data loss.
             log.warn("Could not verify live Kafka stream integrity for topic '{}'; will retry",
                     liveTopic, exception);
         }
+    }
+
+    private boolean isMissingTopic(Throwable exception) {
+        Throwable current = exception;
+        while (current != null) {
+            if (current instanceof UnknownTopicOrPartitionException
+                    || current instanceof UnknownTopicIdException) {
+                return true;
+            }
+            current = current.getCause();
+        }
+        return false;
     }
 
     private void degrade(ProjectionGenerationEntity generation, String detail) {
