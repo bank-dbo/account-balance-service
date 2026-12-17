@@ -34,6 +34,7 @@ public class ProjectionGenerationService {
             READY_TO_ACTIVATE
     );
 
+    private final PostgresLockTimeoutConfigurer lockTimeoutConfigurer;
     private final ProjectionControlRepository controlRepository;
     private final ProjectionGenerationRepository generationRepository;
     private final ProjectionReadinessService readinessService;
@@ -158,6 +159,7 @@ public class ProjectionGenerationService {
     }
 
     private ProjectionControlEntity lockControl() {
+        lockTimeoutConfigurer.apply();
         return controlRepository.findByControlKeyForUpdate(CONTROL_KEY)
                 .orElseThrow(() -> new IllegalStateException(
                         "Projection control row is not initialized: " + CONTROL_KEY
