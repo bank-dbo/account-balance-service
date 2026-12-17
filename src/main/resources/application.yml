@@ -113,3 +113,10 @@ management:
         order: DOWN,OUT_OF_SERVICE,DEGRADED,UNKNOWN,UP
         http-mapping:
           DEGRADED: 503
+
+management:
+  tracing:
+    sampling:
+      probability: 1.0
+    baggage:
+      remote-fields: correlationId
